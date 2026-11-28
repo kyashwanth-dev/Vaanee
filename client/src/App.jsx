@@ -1,0 +1,595 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { io } from "socket.io-client";
+import { API_URL, api } from "./api.js";
+
+const EMPTY_USER = { userId: "", name: "", online: false };
+
+function getErrorMessage(error) {
+  return error instanceof Error ? error.message : "Something went wrong.";
+}
+
+export default function App() {
+  const [token, setToken] = useState("");
+  const [user, setUser] = useState(null);
+  const [authError, setAuthError] = useState("");
+  const [authLoading, setAuthLoading] = useState(false);
+  const signOut = useCallback(() => {
+    setToken("");
+    setUser(null);
+  }, []);
+
+  if (!token || !user) {
+    return (
+      <AuthScreen
+        error={authError}
+        loading={authLoading}
+        onSubmit={async (form, mode) => {
+          setAuthLoading(true);
+          setAuthError("");
+          try {
+            const result = await api(`/auth/${mode}`, {
+              method: "POST",
+              body: JSON.stringify(form),
+            });
+            setToken(result.token);
+            setUser(result.user);
+          } catch (error) {
+            setAuthError(getErrorMessage(error));
+          } finally {
+            setAuthLoading(false);
+          }
+        }}
+      />
+    );
+  }
+
+  return (
+    <CallApp
+      token={token}
+      user={user}
+      onSignOut={signOut}
+    />
+  );
+}
+
+function AuthScreen({ error, loading, onSubmit }) {
+  const [mode, setMode] = useState("login");
+  const [form, setForm] = useState({ userId: "", name: "", password: "" });
+  const registering = mode === "register";
+
+  function submit(event) {
+    event.preventDefault();
+    void onSubmit(form, mode);
+  }
+
+  return (
+    <main className="auth-page">
+      <section className="auth-card">
+        <BrandMark />
+        <p className="eyebrow">PRIVATE AUDIO CALLS</p>
+        <h1>{registering ? "Create your account" : "Welcome back"}</h1>
+        <p className="muted">Talk face to face, wherever you are.</p>
+        <form className="auth-form" onSubmit={submit}>
+          {registering && (
+            <label>
+              Your name
+              <input
+                autoComplete="name"
+                maxLength={80}
+                onChange={(event) => setForm({ ...form, name: event.target.value })}
+                placeholder="How people know you"
+                required
+                value={form.name}
+              />
+            </label>
+          )}
+          <label>
+            User ID
+            <input
+              autoCapitalize="none"
+              autoComplete="username"
+              onChange={(event) => setForm({ ...form, userId: event.target.value })}
+              placeholder="@yourname"
+              required
+              value={form.userId}
+            />
+            {registering && <span className="field-hint">Start with @. Letters, numbers, and _ are allowed.</span>}
+          </label>
+          <label>
+            Password
+            <input
+              autoComplete={registering ? "new-password" : "current-password"}
+              minLength={registering ? 10 : undefined}
+              onChange={(event) => setForm({ ...form, password: event.target.value })}
+              placeholder="At least 10 characters"
+              required
+              type="password"
+              value={form.password}
+            />
+          </label>
+          {error && <p className="form-error" role="alert">{error}</p>}
+          <button className="primary-button wide-button" disabled={loading} type="submit">
+            {loading ? "Please wait…" : registering ? "Create account" : "Sign in"}
+          </button>
+        </form>
+        <p className="auth-switch">
+          {registering ? "Already have an account?" : "New to Vaanee?"}{" "}
+          <button
+            className="text-button"
+            onClick={() => {
+              setMode(registering ? "login" : "register");
+            }}
+            type="button"
+          >
+            {registering ? "Sign in" : "Create account"}
+          </button>
+        </p>
+      </section>
+      <p className="auth-footer">Audio is peer-to-peer. Your calls are not stored.</p>
+    </main>
+  );
+}
+
+function CallApp({ token, user, onSignOut }) {
+  const [contacts, setContacts] = useState([]);
+  const [results, setResults] = useState([]);
+  const [search, setSearch] = useState("");
+  const [activeTab, setActiveTab] = useState("contacts");
+  const [socketStatus, setSocketStatus] = useState("connecting");
+  const [incoming, setIncoming] = useState(null);
+  const [activeCall, setActiveCall] = useState(null);
+  const [callError, setCallError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [muted, setMuted] = useState(false);
+  const [remoteStream, setRemoteStream] = useState(null);
+  const socketRef = useRef(null);
+  const incomingRef = useRef(null);
+  const peerRef = useRef(null);
+  const localStreamRef = useRef(null);
+  const activeCallIdRef = useRef("");
+  const queuedCandidatesRef = useRef([]);
+  incomingRef.current = incoming;
+
+  const loadContacts = useCallback(async () => {
+    const data = await api("/contacts", { token });
+    setContacts(data.contacts);
+  }, [token]);
+
+  const closeMedia = useCallback(() => {
+    peerRef.current?.close();
+    peerRef.current = null;
+    localStreamRef.current?.getTracks().forEach((track) => track.stop());
+    localStreamRef.current = null;
+    activeCallIdRef.current = "";
+    queuedCandidatesRef.current = [];
+    setRemoteStream(null);
+    setMuted(false);
+  }, []);
+
+  const clearCall = useCallback(() => {
+    closeMedia();
+    setIncoming(null);
+    setActiveCall(null);
+  }, [closeMedia]);
+
+  const preparePeer = useCallback(async () => {
+    if (peerRef.current) return peerRef.current;
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+    localStreamRef.current = stream;
+    const peer = new RTCPeerConnection({
+      iceServers: [{ urls: "stun:stun.l.google.com:19302" }],
+    });
+    stream.getAudioTracks().forEach((track) => peer.addTrack(track, stream));
+    peer.ontrack = (event) => {
+      const [audioStream] = event.streams;
+      if (audioStream) setRemoteStream(audioStream);
+    };
+    peer.onicecandidate = (event) => {
+      if (event.candidate && activeCallIdRef.current) {
+        socketRef.current?.emit("call:ice-candidate", {
+          callId: activeCallIdRef.current,
+          data: event.candidate.toJSON(),
+        });
+      }
+    };
+    peer.onconnectionstatechange = () => {
+      if (peer.connectionState === "failed" || peer.connectionState === "closed") {
+        socketRef.current?.emit("call:end", { callId: activeCallIdRef.current });
+        clearCall();
+      }
+    };
+    peerRef.current = peer;
+    return peer;
+  }, [clearCall]);
+
+  const drainCandidates = useCallback(async (peer) => {
+    const candidates = queuedCandidatesRef.current;
+    queuedCandidatesRef.current = [];
+    for (const candidate of candidates) {
+      await peer.addIceCandidate(new RTCIceCandidate(candidate));
+    }
+  }, []);
+
+  const createOffer = useCallback(async () => {
+    try {
+      const peer = await preparePeer();
+      const offer = await peer.createOffer();
+      await peer.setLocalDescription(offer);
+      socketRef.current?.emit("call:offer", {
+        callId: activeCallIdRef.current,
+        data: peer.localDescription,
+      });
+    } catch (error) {
+      setCallError(`Could not access your microphone: ${getErrorMessage(error)}`);
+      socketRef.current?.emit("call:end", { callId: activeCallIdRef.current });
+      clearCall();
+    }
+  }, [clearCall, preparePeer]);
+
+  useEffect(() => {
+    void loadContacts().catch((error) => setNotice(getErrorMessage(error)));
+    const socket = io(API_URL, { auth: { token }, transports: ["websocket", "polling"] });
+    socketRef.current = socket;
+    socket.on("connect", () => setSocketStatus("connected"));
+    socket.on("disconnect", () => {
+      setSocketStatus("connecting");
+      if (activeCallIdRef.current || incomingRef.current) {
+        closeMedia();
+        setActiveCall(null);
+        setIncoming(null);
+        setCallError("Connection lost. The call has ended.");
+      }
+    });
+    socket.on("connect_error", (error) => {
+      setSocketStatus("offline");
+      if (error.message === "unauthorized") onSignOut();
+    });
+    socket.on("presence:update", (presence) => {
+      const applyPresence = (person) => person.userId === presence.userId
+        ? { ...person, online: presence.online, lastSeen: presence.lastSeen ?? person.lastSeen }
+        : person;
+      setContacts((current) => current.map(applyPresence));
+      setResults((current) => current.map(applyPresence));
+    });
+    socket.on("call:incoming", (call) => {
+      setIncoming(call);
+      setCallError("");
+    });
+    socket.on("call:accepted", (event) => {
+      activeCallIdRef.current = event.callId;
+      setIncoming(null);
+      setActiveCall({ callId: event.callId, userId: event.userId, name: event.name, status: "connecting" });
+      void createOffer();
+    });
+    socket.on("call:rejected", () => {
+      clearCall();
+      setCallError("The person you called couldn’t answer.");
+    });
+    socket.on("call:ended", (event) => {
+      clearCall();
+      if (event.reason === "disconnected") setCallError("The other person disconnected.");
+    });
+    socket.on("call:offer", async ({ callId, data }) => {
+      try {
+        activeCallIdRef.current = callId;
+        const peer = await preparePeer();
+        await peer.setRemoteDescription(new RTCSessionDescription(data));
+        await drainCandidates(peer);
+        const answer = await peer.createAnswer();
+        await peer.setLocalDescription(answer);
+        socket.emit("call:answer", { callId, data: peer.localDescription });
+      } catch (error) {
+        setCallError(`Could not accept the audio connection: ${getErrorMessage(error)}`);
+        socket.emit("call:end", { callId });
+        clearCall();
+      }
+    });
+    socket.on("call:answer", async ({ data }) => {
+      try {
+        const peer = peerRef.current;
+        if (!peer) return;
+        await peer.setRemoteDescription(new RTCSessionDescription(data));
+        await drainCandidates(peer);
+      } catch (error) {
+        setCallError(`Could not complete the audio connection: ${getErrorMessage(error)}`);
+        clearCall();
+      }
+    });
+    socket.on("call:ice-candidate", async ({ data }) => {
+      try {
+        const peer = peerRef.current;
+        if (!peer) return;
+        if (!peer.remoteDescription) {
+          queuedCandidatesRef.current.push(data);
+          return;
+        }
+        await peer.addIceCandidate(new RTCIceCandidate(data));
+      } catch (error) {
+        setCallError(`Could not connect audio: ${getErrorMessage(error)}`);
+      }
+    });
+
+    return () => {
+      socket.removeAllListeners();
+      socket.disconnect();
+      closeMedia();
+      socketRef.current = null;
+    };
+  }, [
+    clearCall,
+    closeMedia,
+    createOffer,
+    drainCandidates,
+    loadContacts,
+    onSignOut,
+    preparePeer,
+    token,
+  ]);
+
+  async function searchUsers(event) {
+    event.preventDefault();
+    setNotice("");
+    try {
+      const data = await api(`/users/search?q=${encodeURIComponent(search)}`, { token });
+      setResults(data.users);
+      setActiveTab("search");
+    } catch (error) {
+      setNotice(getErrorMessage(error));
+    }
+  }
+
+  async function addContact(userId) {
+    try {
+      await api("/contacts", { token, method: "POST", body: JSON.stringify({ userId }) });
+      await loadContacts();
+      setNotice(`${userId} added to contacts.`);
+    } catch (error) {
+      setNotice(getErrorMessage(error));
+    }
+  }
+
+  async function removeContact(userId) {
+    try {
+      await api(`/contacts/${encodeURIComponent(userId)}`, { token, method: "DELETE" });
+      setContacts((current) => current.filter((contact) => contact.userId !== userId));
+    } catch (error) {
+      setNotice(getErrorMessage(error));
+    }
+  }
+
+  function startCall(person) {
+    setCallError("");
+    socketRef.current?.emit("call:start", { userId: person.userId }, (response) => {
+      if (!response?.success) {
+        setCallError(response?.message === "User Offline" ? "User Offline" : response?.message ?? "Could not start call.");
+        return;
+      }
+      activeCallIdRef.current = response.callId;
+      setActiveCall({
+        callId: response.callId,
+        userId: person.userId,
+        name: person.name,
+        status: "ringing",
+      });
+    });
+  }
+
+  async function acceptCall() {
+    if (!incoming) return;
+    try {
+      activeCallIdRef.current = incoming.callId;
+      await preparePeer();
+      setActiveCall({
+        callId: incoming.callId,
+        userId: incoming.from,
+        name: incoming.callerName,
+        status: "connecting",
+      });
+      setIncoming(null);
+      socketRef.current?.emit("call:accept", { callId: incoming.callId }, (response) => {
+        if (!response?.success) {
+          setCallError(response?.message ?? "Call is no longer available.");
+          clearCall();
+        }
+      });
+    } catch (error) {
+      socketRef.current?.emit("call:reject", { callId: incoming.callId });
+      setIncoming(null);
+      setCallError(`Microphone access is required to answer: ${getErrorMessage(error)}`);
+    }
+  }
+
+  function rejectCall() {
+    if (incoming) socketRef.current?.emit("call:reject", { callId: incoming.callId });
+    setIncoming(null);
+  }
+
+  function endCall() {
+    if (activeCallIdRef.current) {
+      socketRef.current?.emit("call:end", { callId: activeCallIdRef.current });
+    }
+    clearCall();
+  }
+
+  function toggleMute() {
+    const nextMuted = !muted;
+    localStreamRef.current?.getAudioTracks().forEach((track) => {
+      track.enabled = !nextMuted;
+    });
+    setMuted(nextMuted);
+  }
+
+  return (
+    <main className="app-shell">
+      <header className="topbar">
+        <BrandMark />
+        <div className="topbar-right">
+          <span className={`connection-pill ${socketStatus}`}>
+            <span className="status-dot" /> {socketStatus === "connected" ? "Connected" : socketStatus === "offline" ? "Reconnecting" : "Connecting"}
+          </span>
+          <div className="profile">
+            <span className="avatar">{user.name.slice(0, 1).toUpperCase()}</span>
+            <span className="profile-name">{user.name}</span>
+            <button className="text-button" onClick={onSignOut} type="button">Sign out</button>
+          </div>
+        </div>
+      </header>
+
+      <section className="dashboard">
+        <div className="welcome-row">
+          <div>
+            <p className="eyebrow">YOUR CALLS, SIMPLIFIED</p>
+            <h1>Good to see you, {user.name.split(" ")[0]}</h1>
+            <p className="muted">Find someone and start a private audio call.</p>
+          </div>
+          <div className="user-tag">{user.userId}</div>
+        </div>
+
+        <form className="search-bar" onSubmit={searchUsers}>
+          <span className="search-icon" aria-hidden="true">⌕</span>
+          <input
+            aria-label="Search by user ID"
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder="Search by user ID"
+            value={search}
+          />
+          <button className="primary-button" type="submit">Search</button>
+        </form>
+
+        {callError && <p className="notice error-notice" role="alert">{callError}</p>}
+        {notice && <p className="notice" role="status">{notice}</p>}
+
+        <nav className="tabs" aria-label="Your people">
+          <button
+            className={activeTab === "contacts" ? "tab active" : "tab"}
+            onClick={() => setActiveTab("contacts")}
+            type="button"
+          >
+            Contacts <span className="tab-count">{contacts.length}</span>
+          </button>
+          <button
+            className={activeTab === "search" ? "tab active" : "tab"}
+            onClick={() => setActiveTab("search")}
+            type="button"
+          >
+            Search results <span className="tab-count">{results.length}</span>
+          </button>
+        </nav>
+
+        {activeTab === "contacts" ? (
+          <PeopleList
+            empty="Your contacts will appear here. Search for someone to add them."
+            people={contacts}
+            onCall={startCall}
+            onRemove={removeContact}
+            showRemove
+          />
+        ) : (
+          <PeopleList
+            empty="Search for a user ID to find people on Vaanee."
+            people={results}
+            onAdd={addContact}
+            onCall={startCall}
+            showAdd
+          />
+        )}
+      </section>
+
+      {incoming && (
+        <div className="modal-backdrop">
+          <section aria-labelledby="incoming-title" aria-modal="true" className="incoming-card" role="dialog">
+            <div className="call-avatar">{incoming.callerName.slice(0, 1).toUpperCase()}</div>
+            <p className="eyebrow">INCOMING AUDIO CALL</p>
+            <h2 id="incoming-title">{incoming.callerName}</h2>
+            <p className="muted">{incoming.from}</p>
+            <div className="call-actions">
+              <button className="decline-button" onClick={rejectCall} type="button">Decline</button>
+              <button className="accept-button" onClick={acceptCall} type="button">Answer</button>
+            </div>
+          </section>
+        </div>
+      )}
+
+      {activeCall && (
+        <CallPanel
+          call={activeCall}
+          muted={muted}
+          onEnd={endCall}
+          onToggleMute={toggleMute}
+          remoteStream={remoteStream}
+        />
+      )}
+    </main>
+  );
+}
+
+function PeopleList({ people, empty, onAdd, onCall, onRemove, showAdd = false, showRemove = false }) {
+  if (!people.length) return <div className="empty-state"><span className="empty-icon">◎</span><p>{empty}</p></div>;
+
+  return (
+    <ul className="people-list">
+      {people.map((person) => (
+        <li className="person-row" key={person.userId}>
+          <div className="person-avatar">{person.name.slice(0, 1).toUpperCase()}</div>
+          <div className="person-details">
+            <strong>{person.name}</strong>
+            <span>{person.userId}</span>
+          </div>
+          <div className={`presence ${person.online ? "online" : "offline"}`}>
+            <span className="status-dot" />
+            {person.online ? "Online" : "Offline"}
+          </div>
+          <div className="row-actions">
+            {showAdd && <button className="quiet-button" onClick={() => onAdd(person.userId)} type="button">Add</button>}
+            {showRemove && <button className="quiet-button remove-button" onClick={() => onRemove(person.userId)} type="button">Remove</button>}
+            {person.online
+              ? <button className="call-button" onClick={() => onCall(person)} type="button"><span aria-hidden="true">☎</span> Call</button>
+              : <span className="offline-label">Offline</span>}
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function CallPanel({ call, muted, onEnd, onToggleMute, remoteStream }) {
+  const audioRef = useRef(null);
+  useEffect(() => {
+    if (audioRef.current) audioRef.current.srcObject = remoteStream;
+  }, [remoteStream]);
+
+  const statusText = call.status === "ringing"
+    ? "Calling…"
+    : remoteStream
+      ? "Connected · audio only"
+      : "Connecting audio…";
+
+  return (
+    <div className="modal-backdrop call-backdrop">
+      <section aria-label="Ongoing audio call" className="call-card">
+        <audio autoPlay ref={audioRef} />
+        <div className="call-avatar live">{call.name.slice(0, 1).toUpperCase()}</div>
+        <p className="eyebrow">VAANEE AUDIO</p>
+        <h2>{call.name}</h2>
+        <p className="muted">{call.userId}</p>
+        <p className="call-status"><span className="status-dot online" />{statusText}</p>
+        <div className="call-actions">
+          <button className={muted ? "control-button muted" : "control-button"} onClick={onToggleMute} type="button">
+            <span aria-hidden="true">{muted ? "×" : "◖"}</span>{muted ? "Unmute" : "Mute"}
+          </button>
+          <button className="hangup-button" onClick={onEnd} type="button"><span aria-hidden="true">☎</span> End call</button>
+        </div>
+        <p className="call-footnote">Your microphone audio is sent directly to the other person.</p>
+      </section>
+    </div>
+  );
+}
+
+function BrandMark() {
+  return (
+    <div className="brand">
+      <span className="brand-symbol" aria-hidden="true"><span /></span>
+      <span>vaanee</span>
+    </div>
+  );
+}
