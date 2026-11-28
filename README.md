@@ -4,6 +4,8 @@ Vaanee is a mobile-friendly audio-calling prototype. React handles the calling U
 
 ## Run locally
 
+See [SETUP.md](SETUP.md) for the complete setup and run instructions.
+
 Requirements: Node.js 20+, npm, and Docker (or a PostgreSQL 15+ instance).
 
 ```sh
