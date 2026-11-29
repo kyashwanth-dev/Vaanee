@@ -2,10 +2,12 @@ import { randomUUID } from "node:crypto";
 import { pool } from "./db.js";
 import { isValidUserId, normalizeUserId, verifyToken } from "./auth.js";
 import { createCallRegistry } from "./callRegistry.js";
+import { createCaptionService } from "./captions.js";
 
 export function attachSignaling(io) {
   const userSockets = new Map();
   const calls = createCallRegistry();
+  const captions = createCaptionService(io, calls);
 
   const isOnline = (userId) => (userSockets.get(userId)?.size ?? 0) > 0;
   const socketsFor = (userId) => [...(userSockets.get(userId) ?? [])];
@@ -23,7 +25,7 @@ export function attachSignaling(io) {
     }
     try {
       const result = await pool.query(
-        "SELECT id, user_id, name FROM users WHERE id = $1",
+        "SELECT id, user_id, name, preferred_language FROM users WHERE id = $1",
         [claims.sub],
       );
       if (!result.rowCount) return next(new Error("unauthorized"));
@@ -52,16 +54,22 @@ export function attachSignaling(io) {
       if (!isValidUserId(targetUserId) || targetUserId === user.user_id) {
         return acknowledge({ success: false, message: "Invalid userId." });
       }
-      const targetResult = await pool.query(
-        "SELECT id, user_id, name FROM users WHERE user_id = $1",
-        [targetUserId],
-      ).catch((error) => {
+      const lookup = await Promise.all([
+        pool.query(
+          "SELECT id, user_id, name, preferred_language FROM users WHERE user_id = $1",
+          [targetUserId],
+        ),
+        pool.query("SELECT preferred_language FROM users WHERE id = $1", [user.id]),
+      ]).catch((error) => {
         console.error("Could not look up call target:", error);
         return null;
       });
-      if (!targetResult) return acknowledge({ success: false, message: "Could not start call." });
+      if (!lookup) return acknowledge({ success: false, message: "Could not start call." });
+      const [targetResult, callerResult] = lookup;
       const target = targetResult.rows[0];
+      const callerLanguage = callerResult.rows[0]?.preferred_language;
       if (!target) return acknowledge({ success: false, message: "User not found." });
+      if (!callerLanguage) return acknowledge({ success: false, message: "Could not start call." });
       const targetSocketId = socketsFor(target.user_id)[0];
       if (!targetSocketId) return acknowledge({ success: false, message: "User Offline" });
       if (calls.isBusy(user.user_id) || calls.isBusy(target.user_id)) {
@@ -73,7 +81,10 @@ export function attachSignaling(io) {
         callerUserId: user.user_id,
         callerName: user.name,
         callerSocketId: socket.id,
+        callerLanguage,
         targetUserId: target.user_id,
+        targetName: target.name,
+        targetLanguage: target.preferred_language,
         targetSocketId,
       };
       if (!calls.create(call)) return acknowledge({ success: false, message: "User is busy." });
@@ -116,13 +127,19 @@ export function attachSignaling(io) {
       });
     }
 
+    captions.attachSocket(socket);
+
     socket.on("call:end", (payload) => {
       const call = calls.end(payload?.callId, socket.id);
-      if (call) notifyCallEnd(call, socket.id, "hangup");
+      if (call) {
+        captions.endCall(call.id);
+        notifyCallEnd(call, socket.id, "hangup");
+      }
     });
 
     socket.on("disconnect", () => {
       for (const call of calls.endForSocket(socket.id)) {
+        captions.endCall(call.id);
         notifyCallEnd(call, socket.id, "disconnected");
       }
       const activeSockets = userSockets.get(user.user_id);

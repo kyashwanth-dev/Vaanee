@@ -3,6 +3,19 @@ import { io } from "socket.io-client";
 import { API_URL, api } from "./api.js";
 
 const EMPTY_USER = { userId: "", name: "", online: false };
+const LANGUAGE_OPTIONS = [
+  ["ar-SA", "Arabic"],
+  ["de-DE", "German"],
+  ["en-US", "English"],
+  ["es-US", "Spanish"],
+  ["fr-FR", "French"],
+  ["hi-IN", "Hindi"],
+  ["it-IT", "Italian"],
+  ["ja-JP", "Japanese"],
+  ["ko-KR", "Korean"],
+  ["pt-BR", "Portuguese"],
+  ["zh-CN", "Chinese (Simplified)"],
+];
 
 function getErrorMessage(error) {
   return error instanceof Error ? error.message : "Something went wrong.";
@@ -54,7 +67,7 @@ export default function App() {
 
 function AuthScreen({ error, loading, onSubmit }) {
   const [mode, setMode] = useState("login");
-  const [form, setForm] = useState({ userId: "", name: "", password: "" });
+  const [form, setForm] = useState({ userId: "", name: "", password: "", language: "en-US" });
   const registering = mode === "register";
 
   function submit(event) {
@@ -80,6 +93,15 @@ function AuthScreen({ error, loading, onSubmit }) {
                 placeholder="How people know you"
                 required
                 value={form.name}
+              />
+            </label>
+          )}
+          {registering && (
+            <label>
+              Your spoken language
+              <LanguageSelect
+                onChange={(event) => setForm({ ...form, language: event.target.value })}
+                value={form.language}
               />
             </label>
           )}
@@ -125,7 +147,7 @@ function AuthScreen({ error, loading, onSubmit }) {
           </button>
         </p>
       </section>
-      <p className="auth-footer">Audio is peer-to-peer. Your calls are not stored.</p>
+      <p className="auth-footer">Calls are not recorded. Live captions send audio to AWS for processing.</p>
     </main>
   );
 }
@@ -142,20 +164,46 @@ function CallApp({ token, user, onSignOut }) {
   const [notice, setNotice] = useState("");
   const [muted, setMuted] = useState(false);
   const [remoteStream, setRemoteStream] = useState(null);
+  const [language, setLanguage] = useState(user.language ?? "en-US");
+  const [captionLines, setCaptionLines] = useState([]);
+  const [captionsError, setCaptionsError] = useState("");
   const socketRef = useRef(null);
   const incomingRef = useRef(null);
   const peerRef = useRef(null);
   const localStreamRef = useRef(null);
   const activeCallIdRef = useRef("");
   const queuedCandidatesRef = useRef([]);
+  const captionContextRef = useRef(null);
+  const captionSourceRef = useRef(null);
+  const captionProcessorRef = useRef(null);
+  const captionMuteRef = useRef(null);
+  const captionStreamRef = useRef(null);
+  const mutedRef = useRef(muted);
   incomingRef.current = incoming;
+  mutedRef.current = muted;
 
   const loadContacts = useCallback(async () => {
     const data = await api("/contacts", { token });
     setContacts(data.contacts);
   }, [token]);
 
+  const stopCaptionCapture = useCallback(() => {
+    captionProcessorRef.current?.disconnect();
+    captionSourceRef.current?.disconnect();
+    captionMuteRef.current?.disconnect();
+    captionStreamRef.current?.getTracks().forEach((track) => track.stop());
+    captionProcessorRef.current = null;
+    captionSourceRef.current = null;
+    captionMuteRef.current = null;
+    captionStreamRef.current = null;
+  }, []);
+
   const closeMedia = useCallback(() => {
+    stopCaptionCapture();
+    if (captionContextRef.current && captionContextRef.current.state !== "closed") {
+      void captionContextRef.current.close();
+    }
+    captionContextRef.current = null;
     peerRef.current?.close();
     peerRef.current = null;
     localStreamRef.current?.getTracks().forEach((track) => track.stop());
@@ -164,7 +212,9 @@ function CallApp({ token, user, onSignOut }) {
     queuedCandidatesRef.current = [];
     setRemoteStream(null);
     setMuted(false);
-  }, []);
+    setCaptionLines([]);
+    setCaptionsError("");
+  }, [stopCaptionCapture]);
 
   const clearCall = useCallback(() => {
     closeMedia();
@@ -210,9 +260,44 @@ function CallApp({ token, user, onSignOut }) {
     }
   }, []);
 
+  const startCaptionCapture = useCallback(async (callId) => {
+    if (captionProcessorRef.current || !localStreamRef.current) return;
+    try {
+      const context = captionContextRef.current ?? new AudioContext();
+      captionContextRef.current = context;
+      await context.resume();
+      const captionStream = new MediaStream(
+        localStreamRef.current.getAudioTracks().map((track) => track.clone()),
+      );
+      captionStreamRef.current = captionStream;
+      const source = context.createMediaStreamSource(captionStream);
+      const processor = context.createScriptProcessor(4096, 1, 1);
+      const muteNode = context.createGain();
+      muteNode.gain.value = 0;
+      processor.onaudioprocess = (event) => {
+        if (mutedRef.current || activeCallIdRef.current !== callId) return;
+        const audio = convertToPcm16(event.inputBuffer.getChannelData(0), context.sampleRate);
+        if (audio.byteLength) {
+          socketRef.current?.emit("captions:audio", { callId, audio });
+        }
+      };
+      source.connect(processor);
+      processor.connect(muteNode);
+      muteNode.connect(context.destination);
+      captionSourceRef.current = source;
+      captionProcessorRef.current = processor;
+      captionMuteRef.current = muteNode;
+      setCaptionsError("");
+    } catch (error) {
+      stopCaptionCapture();
+      setCaptionsError(`Live captions could not start: ${getErrorMessage(error)}`);
+    }
+  }, [stopCaptionCapture]);
+
   const createOffer = useCallback(async () => {
     try {
       const peer = await preparePeer();
+      void startCaptionCapture(activeCallIdRef.current);
       const offer = await peer.createOffer();
       await peer.setLocalDescription(offer);
       socketRef.current?.emit("call:offer", {
@@ -224,7 +309,7 @@ function CallApp({ token, user, onSignOut }) {
       socketRef.current?.emit("call:end", { callId: activeCallIdRef.current });
       clearCall();
     }
-  }, [clearCall, preparePeer]);
+  }, [clearCall, preparePeer, startCaptionCapture]);
 
   useEffect(() => {
     void loadContacts().catch((error) => setNotice(getErrorMessage(error)));
@@ -258,6 +343,8 @@ function CallApp({ token, user, onSignOut }) {
     socket.on("call:accepted", (event) => {
       activeCallIdRef.current = event.callId;
       setIncoming(null);
+      setCaptionLines([]);
+      setCaptionsError("");
       setActiveCall({ callId: event.callId, userId: event.userId, name: event.name, status: "connecting" });
       void createOffer();
     });
@@ -273,6 +360,7 @@ function CallApp({ token, user, onSignOut }) {
       try {
         activeCallIdRef.current = callId;
         const peer = await preparePeer();
+        void startCaptionCapture(callId);
         await peer.setRemoteDescription(new RTCSessionDescription(data));
         await drainCandidates(peer);
         const answer = await peer.createAnswer();
@@ -308,6 +396,19 @@ function CallApp({ token, user, onSignOut }) {
         setCallError(`Could not connect audio: ${getErrorMessage(error)}`);
       }
     });
+    socket.on("captions:line", (line) => {
+      if (line.callId !== activeCallIdRef.current) return;
+      setCaptionLines((current) => [...current.slice(-7), {
+        speakerName: line.speakerName,
+        text: line.text,
+      }]);
+    });
+    socket.on("captions:error", (event) => {
+      if (event.callId === activeCallIdRef.current) {
+        stopCaptionCapture();
+        setCaptionsError(event.message);
+      }
+    });
 
     return () => {
       socket.removeAllListeners();
@@ -324,6 +425,8 @@ function CallApp({ token, user, onSignOut }) {
     onSignOut,
     preparePeer,
     token,
+    startCaptionCapture,
+    stopCaptionCapture,
   ]);
 
   async function searchUsers(event) {
@@ -334,6 +437,39 @@ function CallApp({ token, user, onSignOut }) {
       setResults(data.users);
       setActiveTab("search");
     } catch (error) {
+      setNotice(getErrorMessage(error));
+    }
+  }
+
+  function primeCaptionAudio() {
+    if (typeof AudioContext === "undefined") {
+      setCaptionsError("Live captions are not supported by this browser.");
+      return;
+    }
+    try {
+      captionContextRef.current ??= new AudioContext();
+      void captionContextRef.current.resume().catch((error) => {
+        setCaptionsError(`Live captions could not start: ${getErrorMessage(error)}`);
+      });
+    } catch (error) {
+      setCaptionsError(`Live captions could not start: ${getErrorMessage(error)}`);
+    }
+  }
+
+  async function updateLanguage(event) {
+    const nextLanguage = event.target.value;
+    const previousLanguage = language;
+    setLanguage(nextLanguage);
+    try {
+      const result = await api("/me", {
+        token,
+        method: "PATCH",
+        body: JSON.stringify({ language: nextLanguage }),
+      });
+      setLanguage(result.user.language);
+      setNotice("Spoken language updated.");
+    } catch (error) {
+      setLanguage(previousLanguage);
       setNotice(getErrorMessage(error));
     }
   }
@@ -359,9 +495,14 @@ function CallApp({ token, user, onSignOut }) {
 
   function startCall(person) {
     setCallError("");
+    setCaptionLines([]);
+    setCaptionsError("");
+    primeCaptionAudio();
     socketRef.current?.emit("call:start", { userId: person.userId }, (response) => {
       if (!response?.success) {
         setCallError(response?.message === "User Offline" ? "User Offline" : response?.message ?? "Could not start call.");
+        void captionContextRef.current?.close();
+        captionContextRef.current = null;
         return;
       }
       activeCallIdRef.current = response.callId;
@@ -376,6 +517,7 @@ function CallApp({ token, user, onSignOut }) {
 
   async function acceptCall() {
     if (!incoming) return;
+    primeCaptionAudio();
     try {
       activeCallIdRef.current = incoming.callId;
       await preparePeer();
@@ -395,6 +537,8 @@ function CallApp({ token, user, onSignOut }) {
     } catch (error) {
       socketRef.current?.emit("call:reject", { callId: incoming.callId });
       setIncoming(null);
+      void captionContextRef.current?.close();
+      captionContextRef.current = null;
       setCallError(`Microphone access is required to answer: ${getErrorMessage(error)}`);
     }
   }
@@ -413,7 +557,11 @@ function CallApp({ token, user, onSignOut }) {
 
   function toggleMute() {
     const nextMuted = !muted;
+    mutedRef.current = nextMuted;
     localStreamRef.current?.getAudioTracks().forEach((track) => {
+      track.enabled = !nextMuted;
+    });
+    captionStreamRef.current?.getAudioTracks().forEach((track) => {
       track.enabled = !nextMuted;
     });
     setMuted(nextMuted);
@@ -440,9 +588,15 @@ function CallApp({ token, user, onSignOut }) {
           <div>
             <p className="eyebrow">YOUR CALLS, SIMPLIFIED</p>
             <h1>Good to see you, {user.name.split(" ")[0]}</h1>
-            <p className="muted">Find someone and start a private audio call.</p>
+            <p className="muted">Find someone and start an audio call with live translated captions.</p>
           </div>
-          <div className="user-tag">{user.userId}</div>
+          <div className="welcome-settings">
+            <div className="user-tag">{user.userId}</div>
+            <label className="language-setting">
+              Spoken language
+              <LanguageSelect onChange={updateLanguage} value={language} />
+            </label>
+          </div>
         </div>
 
         <form className="search-bar" onSubmit={searchUsers}>
@@ -514,6 +668,8 @@ function CallApp({ token, user, onSignOut }) {
         <CallPanel
           call={activeCall}
           muted={muted}
+          captionLines={captionLines}
+          captionsError={captionsError}
           onEnd={endCall}
           onToggleMute={toggleMute}
           remoteStream={remoteStream}
@@ -552,7 +708,7 @@ function PeopleList({ people, empty, onAdd, onCall, onRemove, showAdd = false, s
   );
 }
 
-function CallPanel({ call, muted, onEnd, onToggleMute, remoteStream }) {
+function CallPanel({ call, muted, captionLines, captionsError, onEnd, onToggleMute, remoteStream }) {
   const audioRef = useRef(null);
   const [audioRoutes, setAudioRoutes] = useState(null);
   const [audioRoute, setAudioRoute] = useState("earpiece");
@@ -640,6 +796,18 @@ function CallPanel({ call, muted, onEnd, onToggleMute, remoteStream }) {
         <h2>{call.name}</h2>
         <p className="muted">{call.userId}</p>
         <p className="call-status"><span className="status-dot online" />{statusText}</p>
+        <section aria-label="Live translated captions" aria-live="polite" className="captions-panel">
+          <p className="eyebrow">LIVE TRANSLATED CAPTIONS</p>
+          {captionLines.length
+            ? <ol>{captionLines.map((line, index) => (
+              <li key={`${index}-${line.text}`}>
+                <strong>{line.speakerName}</strong>
+                <span>{line.text}</span>
+              </li>
+            ))}</ol>
+            : <p className="caption-placeholder">Captions will appear here when the other person speaks.</p>}
+          {captionsError && <p className="audio-route-error" role="status">{captionsError}</p>}
+        </section>
         <div className="call-actions">
           <button
             aria-pressed={audioRoute === "speaker"}
@@ -658,10 +826,34 @@ function CallPanel({ call, muted, onEnd, onToggleMute, remoteStream }) {
           <button className="hangup-button" onClick={onEnd} type="button"><span aria-hidden="true">☎</span> End call</button>
         </div>
         {audioRouteError && <p className="audio-route-error" role="status">{audioRouteError}</p>}
-        <p className="call-footnote">Your microphone audio is sent directly to the other person.</p>
+        <p className="call-footnote">Call audio stays peer-to-peer; a separate microphone copy is sent to AWS for captions. Calls are not recorded.</p>
       </section>
     </div>
   );
+}
+
+function LanguageSelect({ onChange, value }) {
+  return (
+    <select onChange={onChange} value={value}>
+      {LANGUAGE_OPTIONS.map(([code, name]) => <option key={code} value={code}>{name}</option>)}
+    </select>
+  );
+}
+
+function convertToPcm16(input, sourceRate) {
+  const sampleCount = Math.floor(input.length * 16_000 / sourceRate);
+  if (!sampleCount) return new Uint8Array();
+  const buffer = new ArrayBuffer(sampleCount * 2);
+  const view = new DataView(buffer);
+  for (let index = 0; index < sampleCount; index += 1) {
+    const sourcePosition = index * sourceRate / 16_000;
+    const lowerIndex = Math.floor(sourcePosition);
+    const upperIndex = Math.min(lowerIndex + 1, input.length - 1);
+    const fraction = sourcePosition - lowerIndex;
+    const sample = input[lowerIndex] * (1 - fraction) + input[upperIndex] * fraction;
+    view.setInt16(index * 2, Math.max(-1, Math.min(1, sample)) * (sample < 0 ? 0x8000 : 0x7fff), true);
+  }
+  return new Uint8Array(buffer);
 }
 
 function BrandMark() {
