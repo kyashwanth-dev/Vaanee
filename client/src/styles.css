@@ -119,9 +119,13 @@ h1, h2, p { margin-top: 0; }
 .call-card { padding-top: 38px; }
 .call-status { display: flex; justify-content: center; align-items: center; gap: 9px; margin: 23px 0 0; color: #697d86; font-size: 12px; }
 .call-footnote { margin: 24px 0 0; color: #98a4aa; font-size: 10px; line-height: 1.5; }
+.call-card .call-actions { flex-wrap: wrap; }
 .control-button { display: grid; justify-items: center; gap: 6px; min-width: 90px !important; border: 1px solid #dce5e8 !important; background: white; color: #576d78 !important; }
 .control-button span { font-size: 18px; }
 .control-button.muted { border-color: #eed3d0 !important; color: #b54d48 !important; background: #fff6f5; }
+.control-button.selected { border-color: #a9d8c8 !important; color: #28775f !important; background: #eff8f4; }
+.control-button:disabled { opacity: .55; cursor: not-allowed; }
+.audio-route-error { margin: 14px 0 0; color: #9c625c; font-size: 11px; line-height: 1.5; }
 .hangup-button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
 
 @media (max-width: 620px) {
