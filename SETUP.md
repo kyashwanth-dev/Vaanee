@@ -14,6 +14,7 @@ Install:
 - npm
 - Docker with Docker Compose
 - a browser that supports WebRTC and microphone capture
+- Android Studio and an Android SDK (only for building or running the Android app)
 
 Check the installed tools:
 
@@ -132,6 +133,26 @@ The response should contain:
 Open <http://localhost:5173> in a browser. Register two accounts in separate browser profiles or browsers to test a call.
 
 Stop the application with `Ctrl+C`.
+
+## Build and run the Android app
+
+The Android project is a Capacitor wrapper around the React/Vite client. Audio output routing during calls uses Android's `AudioManager`, rather than the browser's unsupported `setSinkId` API.
+
+1. Set `VITE_API_URL` to an API origin reachable from the Android device. For a local backend, use the computer's LAN IP address instead of `localhost`, and ensure the Android device can reach it.
+2. Build the React client and copy it into the Android project:
+
+   ```sh
+   npm run build --workspace client
+   npx cap sync android
+   ```
+
+3. Open the project in Android Studio and run it on a physical Android device:
+
+   ```sh
+   npx cap open android
+   ```
+
+After changing the React client, repeat the build and `cap sync` steps. Switching between earpiece and speaker requires an Android device that exposes the corresponding communication audio routes; browser builds continue to use browser output selection when available.
 
 ## Optional frontend configuration
 

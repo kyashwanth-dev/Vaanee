@@ -1,6 +1,6 @@
 # Vaanee — private audio calling
 
-Vaanee is a mobile-friendly audio-calling prototype. React handles the calling UI and browser media; Express and Socket.IO provide authenticated APIs, online presence, and WebRTC signaling. Audio is sent peer-to-peer and is not recorded or relayed by this server.
+Vaanee is a mobile-friendly audio-calling prototype. React handles the calling UI and WebRTC media; Capacitor packages it for Android, where a native plugin uses Android's `AudioManager` to switch between the earpiece and speaker during calls. Express and Socket.IO provide authenticated APIs, online presence, and WebRTC signaling. Audio is sent peer-to-peer and is not recorded or relayed by this server.
 
 ## Run locally
 
@@ -16,7 +16,7 @@ npm install
 npm run dev
 ```
 
-Open [http://localhost:5173](http://localhost:5173). Register two accounts in separate browsers or browser profiles to try calling. The backend listens on port 4000; `GET /health` is its liveness endpoint. Run checks with `npm test` and create the frontend bundle with `npm run build`.
+Open [http://localhost:5173](http://localhost:5173). Register two accounts in separate browsers or browser profiles to try calling. The backend listens on port 4000; `GET /health` is its liveness endpoint. Run checks with `npm test` and create the frontend bundle with `npm run build`. For the Android app workflow, see [SETUP.md](SETUP.md).
 
 To use a different frontend origin, set `CLIENT_ORIGIN` in `server/.env`. The optional frontend variable `VITE_API_URL` changes the API/Socket.IO origin from `http://localhost:4000`.
 
@@ -34,7 +34,7 @@ flowchart LR
   C -. ICE connectivity checks .-> A
 ```
 
-The API and Socket.IO server share one Node.js process and PostgreSQL pool. User accounts and contacts are stored in PostgreSQL. Presence and in-progress call state are held in memory; WebRTC SDP and ICE candidates are relayed through Socket.IO, while audio media flows directly between browsers. A signaling disconnect ends that socket's active call. Multiple signed-in sockets keep the user online, but a call is bound to the specific browser session that answered.
+The API and Socket.IO server share one Node.js process and PostgreSQL pool. User accounts and contacts are stored in PostgreSQL. Presence and in-progress call state are held in memory; WebRTC SDP and ICE candidates are relayed through Socket.IO, while audio media flows directly between peers. The Android Capacitor plugin routes call audio with `AudioManager`; browser builds use Web Audio output selection when supported. A signaling disconnect ends that socket's active call. Multiple signed-in sockets keep the user online, but a call is bound to the specific browser session that answered.
 
 ## Database schema
 
