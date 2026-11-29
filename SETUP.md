@@ -91,7 +91,44 @@ Replace `JWT_SECRET` with a unique random value of at least 32 characters. Gener
 node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
 ```
 
-Set `AWS_REGION` to a region enabled for Amazon Transcribe Streaming and Amazon Translate. The AWS identity needs `transcribe:StartStreamTranscription` and `translate:TranslateText` permissions. The AWS SDK uses its standard credential provider chain (for example, an IAM role in deployment or local AWS profile); do not put AWS credentials in frontend configuration. Live caption processing reports an error in the call if the AWS region or credentials are unavailable. The backend refuses to start if `DATABASE_URL` or `JWT_SECRET` is missing, or if `JWT_SECRET` is shorter than 32 characters.
+The example config sets `AWS_REGION=us-east-1`; change it if you use another region enabled for Amazon Transcribe Streaming and Amazon Translate. The AWS identity needs `transcribe:StartStreamTranscription` and `translate:TranslateText` permissions. A least-privilege policy containing only those actions is provided at `server/aws/vaanee-captions-policy.json`. Create an IAM policy from that file and attach it to the identity used by the backend (prefer an IAM role for deployment). For example, with the AWS CLI:
+
+```sh
+aws iam create-policy \
+  --policy-name VaaneeCaptionsAccess \
+  --policy-document file://server/aws/vaanee-captions-policy.json
+```
+
+Attach the created policy to the backend's IAM role, or use an AWS profile for local development:
+
+```sh
+aws configure --profile vaanee
+AWS_PROFILE=vaanee npm run dev --workspace server
+```
+
+The AWS SDK uses its standard credential provider chain. Do not put AWS credentials in frontend configuration or commit them to the repository. Live caption processing reports an error in the call if the AWS region or credentials are unavailable. The backend refuses to start if `DATABASE_URL` or `JWT_SECRET` is missing, or if `JWT_SECRET` is shorter than 32 characters.
+
+### Optional: use Floci Cloud locally
+
+Start the Floci Cloud container:
+
+```sh
+docker run -d --name floci \
+  -p 4566:4566 \
+  -v /var/run/docker.sock:/var/run/docker.sock \
+  floci/floci:latest
+```
+
+In `server/.env`, add the local endpoint and Floci's test credentials:
+
+```dotenv
+AWS_ENDPOINT_URL=http://localhost:4566
+AWS_ACCESS_KEY_ID=test
+AWS_SECRET_ACCESS_KEY=test
+AWS_DEFAULT_REGION=us-east-1
+```
+
+`AWS_ENDPOINT_URL` directs both AWS clients to Floci; remove it and use real AWS credentials when switching back to AWS. Mounting the Docker socket gives the Floci container control over the host Docker daemon, so use this only in a trusted local development environment. Floci currently supports batch Transcribe jobs, not the `StartStreamTranscription` API this app uses; its [Translate implementation](https://floci.io/floci/services/translate/) returns the input text unchanged. So this emulator can help test endpoint wiring, but it cannot provide working live captions or real translation. Use AWS for end-to-end caption testing; see Floci's [Transcribe support](https://floci.io/floci/services/transcribe/).
 
 ## 3. Install dependencies
 
