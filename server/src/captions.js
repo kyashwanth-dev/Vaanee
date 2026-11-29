@@ -11,8 +11,10 @@ const MAX_AUDIO_BYTES_PER_SECOND = 65_536;
 
 export function createCaptionService(io, calls) {
   const region = process.env.AWS_REGION ?? process.env.AWS_DEFAULT_REGION;
-  const transcribe = new TranscribeStreamingClient({ region });
-  const translate = new TranslateClient({ region });
+  const endpoint = process.env.AWS_ENDPOINT_URL;
+  const clientConfig = { region, ...(endpoint ? { endpoint } : {}) };
+  const transcribe = new TranscribeStreamingClient(clientConfig);
+  const translate = new TranslateClient(clientConfig);
   const sessions = new Map();
   const failedSessions = new Set();
 
