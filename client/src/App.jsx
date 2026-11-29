@@ -554,9 +554,76 @@ function PeopleList({ people, empty, onAdd, onCall, onRemove, showAdd = false, s
 
 function CallPanel({ call, muted, onEnd, onToggleMute, remoteStream }) {
   const audioRef = useRef(null);
+  const [audioRoutes, setAudioRoutes] = useState(null);
+  const [audioRoute, setAudioRoute] = useState("earpiece");
+  const [audioRouteError, setAudioRouteError] = useState("");
+
   useEffect(() => {
     if (audioRef.current) audioRef.current.srcObject = remoteStream;
   }, [remoteStream]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const audio = audioRef.current;
+
+    async function prepareAudioRoutes() {
+      if (typeof audio?.setSinkId !== "function") {
+        setAudioRouteError("Speaker and earpiece switching isn’t supported by this browser.");
+        return;
+      }
+
+      try {
+        const devices = await navigator.mediaDevices.enumerateDevices();
+        if (cancelled) return;
+
+        const outputs = devices.filter((device) => device.kind === "audiooutput");
+        const earpiece = outputs.find((device) => /earpiece|earphone|receiver|headset/i.test(device.label));
+        const speaker = outputs.find((device) => /speaker|loudspeaker/i.test(device.label));
+        const physicalOutputs = outputs.filter((device) => device.deviceId !== "default" && device.deviceId !== "communications");
+        const routes = earpiece && speaker && earpiece.deviceId !== speaker.deviceId
+          ? { earpiece: earpiece.deviceId, speaker: speaker.deviceId }
+          : physicalOutputs.length > 1
+            ? { earpiece: physicalOutputs[0].deviceId, speaker: physicalOutputs[1].deviceId }
+            : null;
+
+        if (!routes) {
+          if (typeof navigator.mediaDevices.selectAudioOutput === "function") {
+            setAudioRoutes({ earpiece: "", speaker: "" });
+            setAudioRouteError("Choose a speaker output the first time you switch.");
+            return;
+          }
+          setAudioRouteError("This device doesn’t expose separate speaker and earpiece outputs.");
+          return;
+        }
+
+        setAudioRoutes(routes);
+        await audio.setSinkId(routes.earpiece);
+      } catch (error) {
+        if (!cancelled) setAudioRouteError(`Could not change audio output: ${getErrorMessage(error)}`);
+      }
+    }
+
+    void prepareAudioRoutes();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  async function toggleAudioRoute() {
+    const nextRoute = audioRoute === "speaker" ? "earpiece" : "speaker";
+    try {
+      let outputId = audioRoutes[nextRoute];
+      if (nextRoute === "speaker" && !outputId && typeof navigator.mediaDevices.selectAudioOutput === "function") {
+        outputId = (await navigator.mediaDevices.selectAudioOutput()).deviceId;
+        setAudioRoutes((current) => ({ ...current, speaker: outputId }));
+      }
+      await audioRef.current.setSinkId(outputId);
+      setAudioRoute(nextRoute);
+      setAudioRouteError("");
+    } catch (error) {
+      setAudioRouteError(`Could not change audio output: ${getErrorMessage(error)}`);
+    }
+  }
 
   const statusText = call.status === "ringing"
     ? "Calling…"
@@ -574,11 +641,23 @@ function CallPanel({ call, muted, onEnd, onToggleMute, remoteStream }) {
         <p className="muted">{call.userId}</p>
         <p className="call-status"><span className="status-dot online" />{statusText}</p>
         <div className="call-actions">
+          <button
+            aria-pressed={audioRoute === "speaker"}
+            className={audioRoute === "speaker" ? "control-button selected" : "control-button"}
+            disabled={!audioRoutes}
+            onClick={toggleAudioRoute}
+            title={audioRouteError || undefined}
+            type="button"
+          >
+            <span aria-hidden="true">{audioRoute === "speaker" ? "◖" : "◉"}</span>
+            {audioRoute === "speaker" ? "Speaker" : "Earpiece"}
+          </button>
           <button className={muted ? "control-button muted" : "control-button"} onClick={onToggleMute} type="button">
             <span aria-hidden="true">{muted ? "×" : "◖"}</span>{muted ? "Unmute" : "Mute"}
           </button>
           <button className="hangup-button" onClick={onEnd} type="button"><span aria-hidden="true">☎</span> End call</button>
         </div>
+        {audioRouteError && <p className="audio-route-error" role="status">{audioRouteError}</p>}
         <p className="call-footnote">Your microphone audio is sent directly to the other person.</p>
       </section>
     </div>
