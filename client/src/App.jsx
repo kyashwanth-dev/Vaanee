@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { Capacitor, registerPlugin } from "@capacitor/core";
 import { io } from "socket.io-client";
 import { API_URL, api } from "./api.js";
 
+const AudioRoute = registerPlugin("AudioRoute");
 const EMPTY_USER = { userId: "", name: "", online: false };
 
 function getErrorMessage(error) {
@@ -565,8 +567,19 @@ function CallPanel({ call, muted, onEnd, onToggleMute, remoteStream }) {
   useEffect(() => {
     let cancelled = false;
     const audio = audioRef.current;
+    const isNativeAndroid = Capacitor.isNativePlatform() && Capacitor.getPlatform() === "android";
 
     async function prepareAudioRoutes() {
+      if (isNativeAndroid) {
+        try {
+          await AudioRoute.setRoute({ route: "earpiece" });
+          if (!cancelled) setAudioRoutes({ native: true });
+        } catch (error) {
+          if (!cancelled) setAudioRouteError(`Could not change audio output: ${getErrorMessage(error)}`);
+        }
+        return;
+      }
+
       if (typeof audio?.setSinkId !== "function") {
         setAudioRouteError("Speaker and earpiece switching isn’t supported by this browser.");
         return;
@@ -606,18 +619,25 @@ function CallPanel({ call, muted, onEnd, onToggleMute, remoteStream }) {
     void prepareAudioRoutes();
     return () => {
       cancelled = true;
+      if (isNativeAndroid) {
+        void AudioRoute.reset().catch((error) => console.error("Could not reset audio routing:", error));
+      }
     };
   }, []);
 
   async function toggleAudioRoute() {
     const nextRoute = audioRoute === "speaker" ? "earpiece" : "speaker";
     try {
-      let outputId = audioRoutes[nextRoute];
-      if (nextRoute === "speaker" && !outputId && typeof navigator.mediaDevices.selectAudioOutput === "function") {
-        outputId = (await navigator.mediaDevices.selectAudioOutput()).deviceId;
-        setAudioRoutes((current) => ({ ...current, speaker: outputId }));
+      if (audioRoutes.native) {
+        await AudioRoute.setRoute({ route: nextRoute });
+      } else {
+        let outputId = audioRoutes[nextRoute];
+        if (nextRoute === "speaker" && !outputId && typeof navigator.mediaDevices.selectAudioOutput === "function") {
+          outputId = (await navigator.mediaDevices.selectAudioOutput()).deviceId;
+          setAudioRoutes((current) => ({ ...current, speaker: outputId }));
+        }
+        await audioRef.current.setSinkId(outputId);
       }
-      await audioRef.current.setSinkId(outputId);
       setAudioRoute(nextRoute);
       setAudioRouteError("");
     } catch (error) {

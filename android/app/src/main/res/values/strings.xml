@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Vaanee</string>
+    <string name="title_activity_main">Vaanee</string>
+    <string name="package_name">com.vaanee.app</string>
+    <string name="custom_url_scheme">com.vaanee.app</string>
+</resources>
