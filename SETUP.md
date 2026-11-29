@@ -81,7 +81,6 @@ The example file contains:
 PORT=4000
 DATABASE_URL=postgres://vaanee:vaanee_dev_password@localhost:5432/vaanee
 JWT_SECRET=replace-with-a-random-secret-at-least-32-characters
-CLIENT_ORIGIN=http://localhost:5173
 NODE_ENV=development
 ```
 
@@ -91,7 +90,7 @@ Replace `JWT_SECRET` with a unique random value of at least 32 characters. Gener
 node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
 ```
 
-The backend refuses to start if `DATABASE_URL`, `JWT_SECRET`, or `CLIENT_ORIGIN` is missing, or if `JWT_SECRET` is shorter than 32 characters.
+The backend refuses to start if `DATABASE_URL` or `JWT_SECRET` is missing, or if `JWT_SECRET` is shorter than 32 characters.
 
 ## 3. Install dependencies
 
@@ -145,7 +144,7 @@ VITE_API_URL=http://localhost:4000
 
 Restart Vite after changing this file.
 
-The backend's `CLIENT_ORIGIN` must match the frontend origin that is allowed to connect.
+The API and Socket.IO accept requests from any browser origin. Keep PostgreSQL private and accessible only to the backend; the local Compose setup binds it to loopback.
 
 ## Useful commands
 
@@ -218,7 +217,7 @@ The `-v` option deletes the `postgres_data` volume.
 
 ### Backend reports a missing environment variable
 
-Confirm that `server/.env` exists and contains `DATABASE_URL`, `JWT_SECRET`, and `CLIENT_ORIGIN`.
+Confirm that `server/.env` exists and contains `DATABASE_URL` and `JWT_SECRET`.
 
 ### Backend cannot connect to PostgreSQL
 
@@ -237,7 +236,7 @@ docker compose restart postgres
 
 ### Port 4000 or 5173 is already in use
 
-Stop the process using the port, or change the port configuration. Update `CLIENT_ORIGIN` if you change the frontend port.
+Stop the process using the port, or change the port configuration.
 
 ### Microphone access does not work
 

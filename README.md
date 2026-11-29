@@ -18,7 +18,7 @@ npm run dev
 
 Open [http://localhost:5173](http://localhost:5173). Register two accounts in separate browsers or browser profiles to try calling. The backend listens on port 4000; `GET /health` is its liveness endpoint. Run checks with `npm test` and create the frontend bundle with `npm run build`.
 
-To use a different frontend origin, set `CLIENT_ORIGIN` in `server/.env`. The optional frontend variable `VITE_API_URL` changes the API/Socket.IO origin from `http://localhost:4000`.
+The API and Socket.IO accept requests from any browser origin. This does not bypass API authentication: account routes still require a valid bearer token. Keep PostgreSQL private; the local Compose setup binds its port to loopback only. The optional frontend variable `VITE_API_URL` changes the API/Socket.IO origin from `http://localhost:4000`.
 
 ## Architecture
 
@@ -135,7 +135,7 @@ Rejecting sends `call:reject` and informs the caller. Either participant can end
 
 ## Deployment notes
 
-- Serve the app and API over HTTPS in production; browsers require a secure context for microphone access. Configure a strict production `CLIENT_ORIGIN`, a strong unique `JWT_SECRET`, PostgreSQL TLS, and secret management outside the repository.
+- Serve the app and API over HTTPS in production; browsers require a secure context for microphone access. Keep PostgreSQL accessible only to the API server, and configure a strong unique `JWT_SECRET`, PostgreSQL TLS, and secret management outside the repository. CORS is open to any origin; it is not an authentication or API access-control mechanism.
 - STUN is configured in the browser. Direct peer connectivity is not available on every network; production deployments should add a managed TURN service and supply its short-lived credentials through deployment configuration.
 - Presence and call state are process-local. Horizontal scaling requires a shared Socket.IO adapter and shared presence/call coordination (for example Redis), plus sticky sessions when using long-polling.
 - This prototype sends short-lived bearer tokens from the browser and does not persist them across reloads. Add operational monitoring, backup/restore procedures, abuse controls, and a production security review before a public launch.
