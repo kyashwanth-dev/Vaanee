@@ -91,7 +91,7 @@ Replace `JWT_SECRET` with a unique random value of at least 32 characters. Gener
 node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
 ```
 
-The backend refuses to start if `DATABASE_URL`, `JWT_SECRET`, or `CLIENT_ORIGIN` is missing, or if `JWT_SECRET` is shorter than 32 characters.
+Set `AWS_REGION` to a region enabled for Amazon Transcribe Streaming and Amazon Translate. The AWS identity needs `transcribe:StartStreamTranscription` and `translate:TranslateText` permissions. The AWS SDK uses its standard credential provider chain (for example, an IAM role in deployment or local AWS profile); do not put AWS credentials in frontend configuration. Live caption processing reports an error in the call if the AWS region or credentials are unavailable. The backend refuses to start if `DATABASE_URL` or `JWT_SECRET` is missing, or if `JWT_SECRET` is shorter than 32 characters.
 
 ## 3. Install dependencies
 

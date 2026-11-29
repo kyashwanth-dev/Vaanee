@@ -7,13 +7,14 @@ import {
   normalizeUserId,
   verifyPassword,
 } from "./auth.js";
+import { isSupportedLanguage } from "./languages.js";
 
 export function createApiRouter({ isOnline }) {
   const router = Router();
 
   router.post("/auth/register", async (req, res, next) => {
     try {
-      const { userId, name, password } = req.body ?? {};
+      const { userId, name, password, language = "en-US" } = req.body ?? {};
       if (!isValidUserId(userId)) {
         return res.status(400).json({ message: "userId must start with @ and contain 4–31 letters, numbers, or underscores." });
       }
@@ -23,14 +24,17 @@ export function createApiRouter({ isOnline }) {
       if (typeof password !== "string" || password.length < 10 || password.length > 128) {
         return res.status(400).json({ message: "Password must be between 10 and 128 characters." });
       }
+      if (!isSupportedLanguage(language)) {
+        return res.status(400).json({ message: "Choose a supported spoken language." });
+      }
 
       const normalizedId = normalizeUserId(userId);
       const passwordHash = await hashPassword(password);
       const result = await pool.query(
-        `INSERT INTO users (user_id, name, password_hash)
-         VALUES ($1, $2, $3)
-         RETURNING id, user_id, name`,
-        [normalizedId, name.trim(), passwordHash],
+        `INSERT INTO users (user_id, name, password_hash, preferred_language)
+         VALUES ($1, $2, $3, $4)
+         RETURNING id, user_id, name, preferred_language`,
+        [normalizedId, name.trim(), passwordHash, language],
       );
       const user = result.rows[0];
       return res.status(201).json({ token: createToken(user), user: publicUser(user, false) });
@@ -49,7 +53,7 @@ export function createApiRouter({ isOnline }) {
         return res.status(400).json({ message: "Enter a valid userId and password." });
       }
       const result = await pool.query(
-        "SELECT id, user_id, name, password_hash FROM users WHERE user_id = $1",
+        "SELECT id, user_id, name, preferred_language, password_hash FROM users WHERE user_id = $1",
         [normalizeUserId(userId)],
       );
       const user = result.rows[0];
@@ -67,6 +71,22 @@ export function createApiRouter({ isOnline }) {
 
   router.get("/me", authenticate, (req, res) => {
     res.json({ user: publicUser(req.user, isOnline(req.user.user_id)) });
+  });
+
+  router.patch("/me", authenticate, async (req, res, next) => {
+    try {
+      const { language } = req.body ?? {};
+      if (!isSupportedLanguage(language)) {
+        return res.status(400).json({ message: "Choose a supported spoken language." });
+      }
+      const result = await pool.query(
+        "UPDATE users SET preferred_language = $1 WHERE id = $2 RETURNING id, user_id, name, preferred_language",
+        [language, req.user.id],
+      );
+      return res.json({ user: publicUser(result.rows[0], isOnline(req.user.user_id)) });
+    } catch (error) {
+      return next(error);
+    }
   });
 
   router.get("/users/search", authenticate, async (req, res, next) => {
@@ -158,7 +178,12 @@ export function createApiRouter({ isOnline }) {
 }
 
 function publicUser(user, online) {
-  return { userId: user.user_id, name: user.name, online };
+  return {
+    userId: user.user_id,
+    name: user.name,
+    language: user.preferred_language ?? "en-US",
+    online,
+  };
 }
 
 function escapeLike(value) {
@@ -188,7 +213,7 @@ export function createAuthMiddleware(verifyToken) {
 
     try {
       const result = await pool.query(
-        "SELECT id, user_id, name FROM users WHERE id = $1",
+        "SELECT id, user_id, name, preferred_language FROM users WHERE id = $1",
         [claims.sub],
       );
       req.authenticatedUser = result.rows[0] ?? null;

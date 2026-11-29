@@ -36,8 +36,9 @@ h1, h2, p { margin-top: 0; }
 .muted { color: var(--muted); font-size: 14px; }
 .auth-form { display: grid; gap: 18px; margin-top: 27px; }
 .auth-form label { display: grid; gap: 7px; color: #425667; font-size: 13px; font-weight: 600; }
-.auth-form input, .search-bar input { min-width: 0; border: 1px solid #dfe7eb; border-radius: 9px; color: var(--ink); background: white; }
+.auth-form input, .auth-form select, .language-setting select, .search-bar input { min-width: 0; border: 1px solid #dfe7eb; border-radius: 9px; color: var(--ink); background: white; }
 .auth-form input { width: 100%; padding: 12px 13px; }
+.auth-form select, .language-setting select { width: 100%; padding: 10px 11px; }
 .auth-form input::placeholder { color: #a3afb7; }
 .field-hint { color: #8b989f; font-size: 11px; font-weight: 400; }
 .primary-button { border: 0; border-radius: 8px; padding: 11px 18px; background: var(--blue); color: white; font-weight: 600; transition: background .15s, transform .15s; }
@@ -71,6 +72,9 @@ h1, h2, p { margin-top: 0; }
 .welcome-row h1 { font-size: 25px; }
 .welcome-row .muted { margin: 0; }
 .user-tag { padding: 8px 12px; border: 1px solid var(--line); border-radius: 20px; color: #607884; background: white; font-size: 12px; font-weight: 600; }
+.welcome-settings { display: grid; justify-items: end; gap: 9px; }
+.language-setting { display: grid; gap: 5px; color: #71838d; font-size: 10px; font-weight: 600; }
+.language-setting select { max-width: 180px; padding: 7px 9px; font-size: 11px; }
 .search-bar { display: flex; align-items: center; gap: 11px; padding: 7px; border: 1px solid #e3eaed; border-radius: 12px; background: white; box-shadow: 0 4px 14px #18394a06; }
 .search-icon { width: 22px; color: #82949e; font-size: 28px; line-height: 1; text-align: center; transform: rotate(-20deg); }
 .search-bar input { flex: 1; padding: 9px 4px; border: 0; outline: 0; font-size: 14px; }
@@ -118,6 +122,12 @@ h1, h2, p { margin-top: 0; }
 .accept-button:hover { background: #258765; }
 .call-card { padding-top: 38px; }
 .call-status { display: flex; justify-content: center; align-items: center; gap: 9px; margin: 23px 0 0; color: #697d86; font-size: 12px; }
+.captions-panel { margin-top: 21px; padding: 14px; border: 1px solid #e6edef; border-radius: 12px; background: #f8fafb; text-align: left; }
+.captions-panel .eyebrow { margin-bottom: 10px; text-align: center; }
+.captions-panel ol { display: grid; gap: 10px; max-height: 180px; overflow-y: auto; margin: 0; padding: 0; list-style: none; }
+.captions-panel li { display: grid; gap: 3px; color: #3d5663; font-size: 12px; line-height: 1.45; }
+.captions-panel li strong { color: #748893; font-size: 10px; }
+.caption-placeholder { margin: 0; color: #8a9aa2; font-size: 11px; line-height: 1.5; text-align: center; }
 .call-footnote { margin: 24px 0 0; color: #98a4aa; font-size: 10px; line-height: 1.5; }
 .call-card .call-actions { flex-wrap: wrap; }
 .control-button { display: grid; justify-items: center; gap: 6px; min-width: 90px !important; border: 1px solid #dce5e8 !important; background: white; color: #576d78 !important; }

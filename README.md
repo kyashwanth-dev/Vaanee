@@ -1,6 +1,6 @@
 # Vaanee — private audio calling
 
-Vaanee is a mobile-friendly audio-calling prototype. React handles the calling UI and browser media; Express and Socket.IO provide authenticated APIs, online presence, and WebRTC signaling. Audio is sent peer-to-peer and is not recorded or relayed by this server.
+Vaanee is a mobile-friendly audio-calling prototype. React handles the calling UI and browser media; Express and Socket.IO provide authenticated APIs, online presence, and WebRTC signaling. Call audio is sent peer-to-peer, and a separate live audio stream is sent to AWS Transcribe for translated captions. Calls are not recorded.
 
 ## Run locally
 
@@ -30,11 +30,16 @@ flowchart LR
   A <-->|Socket.IO: presence and call signaling| E[Socket.IO server]
   C <-->|Socket.IO: presence and call signaling| E
   A <-->|WebRTC audio: DTLS-SRTP| C
+  A -->|16 kHz PCM captions audio| F[AWS Transcribe Streaming]
+  C -->|16 kHz PCM captions audio| F
+  F -->|Transcripts| G[AWS Translate]
+  G -->|Translated captions via Socket.IO| A
+  G -->|Translated captions via Socket.IO| C
   A -. ICE connectivity checks .-> C
   C -. ICE connectivity checks .-> A
 ```
 
-The API and Socket.IO server share one Node.js process and PostgreSQL pool. User accounts and contacts are stored in PostgreSQL. Presence and in-progress call state are held in memory; WebRTC SDP and ICE candidates are relayed through Socket.IO, while audio media flows directly between browsers. A signaling disconnect ends that socket's active call. Multiple signed-in sockets keep the user online, but a call is bound to the specific browser session that answered.
+The API and Socket.IO server share one Node.js process and PostgreSQL pool. User accounts, spoken-language preferences, and contacts are stored in PostgreSQL. Presence and in-progress call state are held in memory; WebRTC SDP and ICE candidates are relayed through Socket.IO, while call audio flows directly between browsers. For live translated captions, each browser clones its microphone track and streams 16 kHz PCM audio to the backend, which sends it to AWS Transcribe Streaming and translates completed utterances with AWS Translate. This caption copy is independent of the WebRTC track, so caption-service failures do not interrupt call audio. Audio is processed for captions but is not recorded. Configure server-side AWS credentials with permission to call `transcribe:StartStreamTranscription` and `translate:TranslateText`, plus `AWS_REGION` (or `AWS_DEFAULT_REGION`) using the AWS SDK credential chain. A signaling disconnect ends that socket's active call. Multiple signed-in sockets keep the user online, but a call is bound to the specific browser session that answered.
 
 ## Database schema
 
@@ -46,6 +51,7 @@ CREATE TABLE users (
   user_id VARCHAR(32) NOT NULL UNIQUE,
   name VARCHAR(80) NOT NULL,
   password_hash TEXT NOT NULL,
+  preferred_language VARCHAR(5) NOT NULL DEFAULT 'en-US',
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   last_seen TIMESTAMPTZ
 );
@@ -70,6 +76,7 @@ All endpoints are relative to `/api`. Except for register and login, send `Autho
 | `POST /auth/register` | Create `{ userId, name, password }`; returns `{ token, user }` |
 | `POST /auth/login` | Sign in with `{ userId, password }`; returns `{ token, user }` |
 | `GET /me` | Get the signed-in user's public profile |
+| `PATCH /me` | Update `{ language }`, the spoken-language preference used for captions |
 | `GET /users/search?q=@user` | Search by user ID; returns `{ users: [{ userId, name, online }] }` |
 | `GET /contacts` | List contacts with online state and `lastSeen` |
 | `POST /contacts` | Add `{ userId }` to the signed-in user's contacts |
@@ -91,10 +98,13 @@ Connect with the short-lived JWT in the Socket.IO auth payload: `io(API_URL, { a
 | Server → caller | `call:rejected` | `{ callId }` |
 | Client ↔ server ↔ peer | `call:offer` / `call:answer` | `{ callId, data: RTCSessionDescription }` |
 | Client ↔ server ↔ peer | `call:ice-candidate` | `{ callId, data: RTCIceCandidate }` |
+| Client → server | `captions:audio` | `{ callId, audio: 16 kHz signed 16-bit PCM }` |
+| Server → peer | `captions:line` | `{ callId, speakerName, text }` with translated final transcript |
+| Server → client | `captions:error` | `{ callId, message }` when AWS captions cannot start |
 | Client → server | `call:end` | `{ callId }` |
 | Server → peer | `call:ended` | `{ callId, reason: "hangup" | "disconnected" }` |
 
-The signaling layer verifies that each call belongs to the sending socket, permits offers only from the caller and answers only from the callee, and allows one active/ringing call per user. Signaling payloads never contain audio.
+The signaling layer verifies that each call belongs to the sending socket, permits offers only from the caller and answers only from the callee, and allows one active/ringing call per user. Caption audio is accepted only from a participant in an active call, and translated captions are sent only to that participant's peer.
 
 ## End-to-end call flow
 
