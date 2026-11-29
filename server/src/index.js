@@ -10,7 +10,7 @@ import { verifyToken } from "./auth.js";
 import { initializeDatabase, pool } from "./db.js";
 import { attachSignaling } from "./socket.js";
 
-const required = ["DATABASE_URL", "JWT_SECRET", "CLIENT_ORIGIN"];
+const required = ["DATABASE_URL", "JWT_SECRET"];
 for (const name of required) {
   if (!process.env[name]) throw new Error(`${name} must be configured.`);
 }
@@ -23,13 +23,13 @@ await initializeDatabase();
 const app = express();
 const httpServer = http.createServer(app);
 const io = new Server(httpServer, {
-  cors: { origin: process.env.CLIENT_ORIGIN, methods: ["GET", "POST"] },
+  cors: { origin: "*", methods: ["GET", "POST"] },
   maxHttpBufferSize: 1e6,
 });
 
 app.disable("x-powered-by");
 app.use(helmet());
-app.use(cors({ origin: process.env.CLIENT_ORIGIN }));
+app.use(cors());
 app.use(express.json({ limit: "16kb" }));
 
 const authLimiter = rateLimit({
