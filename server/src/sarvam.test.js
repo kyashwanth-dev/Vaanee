@@ -72,6 +72,30 @@ test("does not call Mayura when source and target languages match", async () => 
   assert.equal(requestCount, 1);
 });
 
+test("uses Sarvam's supported Odia language code", async () => {
+  const requests = [];
+  const processAudio = createSarvamService({
+    apiKey: "test-key",
+    fetchImpl: async (url, options) => {
+      requests.push({ url, options });
+      return url.endsWith("/speech-to-text")
+        ? jsonResponse({ transcript: "ନମସ୍କାର", language_code: "od-IN" })
+        : jsonResponse({ translated_text: "Hello" });
+    },
+  });
+
+  const result = await processAudio({
+    audio: Buffer.from("audio"),
+    mimeType: "audio/webm",
+    sourceLanguage: "od-IN",
+    targetLanguage: "en-IN",
+  });
+
+  assert.deepEqual(result, { text: "Hello", sourceLanguage: "od-IN" });
+  assert.equal(requests[0].options.body.get("language_code"), "od-IN");
+  assert.equal(JSON.parse(requests[1].options.body).source_language_code, "od-IN");
+});
+
 test("returns no result for silence and surfaces provider failures", async () => {
   const silentService = createSarvamService({
     apiKey: "test-key",

@@ -22,10 +22,10 @@ test("updates a user's supported default speech language", async () => {
 
   pool.query = async (query, params) => {
     assert.match(query, /UPDATE users SET default_language/);
-    assert.deepEqual(params, ["hi-IN", 1]);
+    assert.deepEqual(params, ["od-IN", 1]);
     return {
       rowCount: 1,
-      rows: [{ id: 1, user_id: "@alice", name: "Alice", default_language: "hi-IN" }],
+      rows: [{ id: 1, user_id: "@alice", name: "Alice", default_language: "od-IN" }],
     };
   };
 
@@ -42,7 +42,7 @@ test("updates a user's supported default speech language", async () => {
     const response = await fetch(url, {
       method: "PATCH",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ defaultLanguage: "hi-IN" }),
+      body: JSON.stringify({ defaultLanguage: "od-IN" }),
     });
     assert.equal(response.status, 200);
     assert.deepEqual(await response.json(), {
@@ -50,7 +50,7 @@ test("updates a user's supported default speech language", async () => {
         userId: "@alice",
         name: "Alice",
         online: true,
-        defaultLanguage: "hi-IN",
+        defaultLanguage: "od-IN",
       },
     });
   } finally {

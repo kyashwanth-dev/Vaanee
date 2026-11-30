@@ -19,7 +19,7 @@ export const SPEECH_LANGUAGES = [
   "mr-IN",
   "gu-IN",
   "pa-IN",
-  "or-IN",
+  "od-IN",
 ];
 
 export function createApiRouter({ isOnline }) {
