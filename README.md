@@ -6,13 +6,17 @@ Vaanee helps people talk across Indian languages with translated captions during
 
 See [SETUP.md](SETUP.md) for the complete setup and run instructions.
 
-Requirements: Docker with Compose. Node.js 20+ and npm are needed only to run the app outside Docker.
+### Quick start with Docker Compose
+
+**Download [`docker-compose.yml`](docker-compose.yml?raw=1)** into a folder, open a terminal in that folder, and run:
 
 ```sh
 docker compose up
 ```
 
-Open [http://localhost:5173](http://localhost:5173). Register two accounts in separate browsers or browser profiles to try a call and translated captions. The API and Socket.IO server listen on port 4000, with `GET /health` as its liveness endpoint. PostgreSQL listens on localhost port 5432. Run checks with `npm test` and create the frontend bundle with `npm run build`.
+That Compose file is enough to start the full app locally: it brings up the web client, API, and PostgreSQL database using the published Docker images. You don't need to install Node.js or download the source code. Open [http://localhost:5173](http://localhost:5173) and register two accounts in separate browsers or browser profiles to test a call. To test translated captions too, create a `.env` file beside `docker-compose.yml` with `SARVAM_API_KEY=your_sarvam_api_key`; calls work without the key, but translation does not.
+
+The API and Socket.IO server listen on port 4000, with `GET /health` as its liveness endpoint. PostgreSQL listens on localhost port 5432. To run from source instead, install Node.js 20+ and npm. Run checks with `npm test` and create the frontend bundle with `npm run build`.
 
 No `.env` file is needed to start locally; Compose supplies development-only defaults for `DATABASE_URL` and `JWT_SECRET`. Replace the default secret before sharing the app beyond local development. `SARVAM_API_KEY` is needed for translated captions; without it, the app and audio calls still start, but translation is unavailable. See [SETUP.md](SETUP.md) for environment variables, local development, and Docker commands.
 
