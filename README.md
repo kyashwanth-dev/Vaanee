@@ -38,7 +38,7 @@ flowchart LR
   C -. ICE connectivity checks .-> A
 ```
 
-The API and Socket.IO server share one Node.js process and PostgreSQL pool. User accounts, default speech languages, and contacts are stored in PostgreSQL. Presence and in-progress call state are held in memory; WebRTC SDP and ICE candidates are relayed through Socket.IO, while call audio flows directly between browsers. If enabled, a browser records short microphone clips and sends them over the authenticated Socket.IO connection to the server. The server calls Saaras v4 and Mayura using the private `SARVAM_API_KEY`, then relays translated captions to the other active caller. The audio clips are processed in memory and are not stored.
+The API and Socket.IO server share one Node.js process and PostgreSQL pool. User accounts, default speech languages, and contacts are stored in PostgreSQL. Presence and in-progress call state are held in memory; WebRTC SDP and ICE candidates are relayed through Socket.IO, while call audio flows directly between browsers. If enabled, a browser records short microphone clips, converts them to mono 16 kHz WAV, and sends them over the authenticated Socket.IO connection to the server. The server calls Saaras v4 and Mayura using the private `SARVAM_API_KEY`, then relays translated captions to the other active caller. The audio clips are processed in memory and are not stored.
 
 ## Database schema
 

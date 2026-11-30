@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { io } from "socket.io-client";
 import { API_URL, api } from "./api.js";
+import { convertToSarvamWav } from "./audio.js";
 
 const EMPTY_USER = { userId: "", name: "", online: false };
 const SPEECH_LANGUAGES = [
@@ -681,10 +682,12 @@ function CallPanel({ call, defaultLanguage, localStream, muted, onEnd, onToggleM
         if (!active) return;
         if (clip.size && socket?.connected) {
           setSpeechStatus("processing");
+          const wavClip = await convertToSarvamWav(clip);
+          if (!active) return;
           socket.timeout(90_000).emit("speech:audio", {
             callId: call.callId,
-            audio: clip,
-            mimeType: clip.type,
+            audio: wavClip,
+            mimeType: wavClip.type,
           }, (error, response) => {
             if (!active) return;
             if (error) {

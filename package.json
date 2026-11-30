@@ -9,7 +9,7 @@
   "scripts": {
     "dev": "concurrently -k \"npm:dev --workspace server\" \"npm:dev --workspace client\"",
     "build": "npm run build --workspace client",
-    "test": "npm test --workspace server"
+    "test": "npm test --workspace server && npm test --workspace client"
   },
   "devDependencies": {
     "concurrently": "^9.1.2"

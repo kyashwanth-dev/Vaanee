@@ -72,6 +72,27 @@ test("does not call Mayura when source and target languages match", async () => 
   assert.equal(requestCount, 1);
 });
 
+test("uploads WAV clips with a supported filename and content type", async () => {
+  let uploadedFile;
+  const processAudio = createSarvamService({
+    apiKey: "test-key",
+    fetchImpl: async (url, options) => {
+      uploadedFile = options.body.get("file");
+      return jsonResponse({ transcript: "", language_code: "en-IN" });
+    },
+  });
+
+  await processAudio({
+    audio: Buffer.from("wav audio"),
+    mimeType: "audio/wav",
+    sourceLanguage: "en-IN",
+    targetLanguage: "hi-IN",
+  });
+
+  assert.equal(uploadedFile.name, "speech.wav");
+  assert.equal(uploadedFile.type, "audio/wav");
+});
+
 test("uses Sarvam's supported Odia language code", async () => {
   const requests = [];
   const processAudio = createSarvamService({
