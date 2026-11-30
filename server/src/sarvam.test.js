@@ -7,6 +7,7 @@ function jsonResponse(body, status = 200) {
     ok: status >= 200 && status < 300,
     status,
     json: async () => body,
+    text: async () => JSON.stringify(body),
   };
 }
 
@@ -86,14 +87,14 @@ test("returns no result for silence and surfaces provider failures", async () =>
 
   const failedService = createSarvamService({
     apiKey: "test-key",
-    fetchImpl: async () => jsonResponse({}, 403),
+    fetchImpl: async () => jsonResponse({ message: "Bad audio" }, 403),
   });
   await assert.rejects(() => failedService({
     audio: Buffer.from("audio"),
     mimeType: "audio/webm",
     sourceLanguage: "hi-IN",
     targetLanguage: "en-IN",
-  }), /Transcription request failed with status 403/);
+  }), /Transcription request failed with status 403\. Provider response: \{"message":"Bad audio"\}/);
 });
 
 test("requires a Sarvam API key before making provider requests", async () => {

@@ -243,5 +243,11 @@ export function speechProcessingErrorMessage(error) {
   if (/request failed with status 429\./.test(message)) {
     return "Sarvam is rate-limiting requests. Please wait and try again.";
   }
+  if (/request failed with status (400|413|415|422)\./.test(message)) {
+    return "Sarvam could not read this audio clip. Check your microphone and selected language, then try again.";
+  }
+  if (/request failed with status 5\d\d\./.test(message)) {
+    return "Sarvam's speech service is temporarily unavailable. Please try again shortly.";
+  }
   return "Could not transcribe or translate this clip. Try again.";
 }

@@ -59,6 +59,14 @@ test("explains Sarvam configuration and provider failures", () => {
     "Sarvam is rate-limiting requests. Please wait and try again.",
   );
   assert.equal(
+    speechProcessingErrorMessage(new Error("Transcription request failed with status 400.")),
+    "Sarvam could not read this audio clip. Check your microphone and selected language, then try again.",
+  );
+  assert.equal(
+    speechProcessingErrorMessage(new Error("Translation request failed with status 503.")),
+    "Sarvam's speech service is temporarily unavailable. Please try again shortly.",
+  );
+  assert.equal(
     speechProcessingErrorMessage(new Error("Unexpected provider failure.")),
     "Could not transcribe or translate this clip. Try again.",
   );
