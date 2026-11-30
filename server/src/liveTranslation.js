@@ -41,8 +41,9 @@ export function createLiveTranslation({
     upstream.send(JSON.stringify({
       setup: {
         model: `models/${model}`,
-        generationConfig: { responseModalities: ["TEXT"] },
+        generationConfig: { responseModalities: ["AUDIO"] },
         inputAudioTranscription: {},
+        outputAudioTranscription: {},
         systemInstruction: {
           parts: [{
             text: `Translate the incoming speech into ${targetLanguage}. Return only a faithful, concise translation, preserving meaning and tone. Do not answer questions or add commentary.`,
@@ -93,11 +94,9 @@ export function createLiveTranslation({
       latestTranscript = "";
     }
 
-    const textParts = content.modelTurn?.parts
-      ?.map((part) => part.text)
-      .filter((text) => typeof text === "string");
-    if (textParts?.length) {
-      translationText += textParts.join("");
+    const outputTranscription = content.outputTranscription;
+    if (typeof outputTranscription?.text === "string") {
+      translationText += outputTranscription.text;
       onUpdate({ type: "translation", text: translationText, isFinal: false });
     }
 

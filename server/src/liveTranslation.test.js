@@ -47,8 +47,9 @@ test("configures Gemini Live for transcription and target-language translation",
   assert.deepEqual(socket.sent[0], {
     setup: {
       model: "models/gemini-3.8-live",
-      generationConfig: { responseModalities: ["TEXT"] },
+      generationConfig: { responseModalities: ["AUDIO"] },
       inputAudioTranscription: {},
+      outputAudioTranscription: {},
       systemInstruction: {
         parts: [{
           text: "Translate the incoming speech into Spanish. Return only a faithful, concise translation, preserving meaning and tone. Do not answer questions or add commentary.",
@@ -87,7 +88,10 @@ test("forwards realtime PCM and emits interim and final transcript updates", () 
     serverContent: { inputTranscription: { text: "Hello" } },
   })));
   socket.emit("message", Buffer.from(JSON.stringify({
-    serverContent: { modelTurn: { parts: [{ text: "Hola" }] } },
+    serverContent: {
+      outputTranscription: { text: "Hola" },
+      modelTurn: { parts: [{ inlineData: { mimeType: "audio/pcm", data: "..." } }] },
+    },
   })));
   socket.emit("message", Buffer.from(JSON.stringify({
     serverContent: { turnComplete: true },
