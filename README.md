@@ -1,6 +1,6 @@
 # Vaanee — private audio calling
 
-Vaanee is a mobile-friendly audio-calling prototype. React handles the calling UI and browser media; Express and Socket.IO provide authenticated APIs, online presence, and WebRTC signaling. Call audio stays peer-to-peer. During a call, either participant can optionally use browser speech recognition in their saved default language and relay recognized text to the other caller without translation.
+Vaanee is a mobile-friendly audio-calling prototype. React handles the calling UI and browser media; Express and Socket.IO provide authenticated APIs, online presence, and WebRTC signaling. Call audio stays peer-to-peer. During a call, either participant can optionally send short microphone clips to Sarvam Saaras v4 for transcription and Mayura for translation into the other caller's saved language.
 
 ## Run locally
 
@@ -30,15 +30,15 @@ flowchart LR
   A <-->|Socket.IO: presence and call signaling| E[Socket.IO server]
   C <-->|Socket.IO: presence and call signaling| E
   A <-->|WebRTC audio: DTLS-SRTP| C
-  A -. optional recognized text .-> E
-  E -. optional recognized text .-> C
-  C -. optional recognized text .-> E
-  E -. optional recognized text .-> A
+  A -. opt-in audio clips .-> E
+  E -. Saaras transcription + Mayura translation .-> C
+  C -. opt-in audio clips .-> E
+  E -. Saaras transcription + Mayura translation .-> A
   A -. ICE connectivity checks .-> C
   C -. ICE connectivity checks .-> A
 ```
 
-The API and Socket.IO server share one Node.js process and PostgreSQL pool. User accounts, default speech languages, and contacts are stored in PostgreSQL. Presence and in-progress call state are held in memory; WebRTC SDP and ICE candidates are relayed through Socket.IO, while audio media flows directly between browsers. If enabled, each browser independently runs its SpeechRecognition API and sends finalized transcript text (not a second audio stream) over the authenticated Socket.IO connection to the other active caller. Recognition availability and audio processing behavior depend on the browser.
+The API and Socket.IO server share one Node.js process and PostgreSQL pool. User accounts, default speech languages, and contacts are stored in PostgreSQL. Presence and in-progress call state are held in memory; WebRTC SDP and ICE candidates are relayed through Socket.IO, while call audio flows directly between browsers. If enabled, a browser records short microphone clips and sends them over the authenticated Socket.IO connection to the server. The server calls Saaras v4 and Mayura using the private `SARVAM_API_KEY`, then relays translated captions to the other active caller. The audio clips are processed in memory and are not stored.
 
 ## Database schema
 
@@ -99,10 +99,10 @@ Connect with the short-lived JWT in the Socket.IO auth payload: `io(API_URL, { a
 | Client ↔ server ↔ peer | `call:ice-candidate` | `{ callId, data: RTCIceCandidate }` |
 | Client → server | `call:end` | `{ callId }` |
 | Server → peer | `call:ended` | `{ callId, reason: "hangup" | "disconnected" }` |
-| Client → server | `speech:send` | `{ callId, text, language }`; relays recognized text to the other active caller |
-| Server → peer | `speech:received` | `{ callId, text, language, from }` |
+| Client → server | `speech:audio` | `{ callId, audio, mimeType }`; transcribes and translates an audio clip |
+| Server → peer | `speech:received` | `{ callId, text, language, sourceLanguage, from }`; translated caption |
 
-The signaling layer verifies that each call belongs to the sending socket, permits offers only from the caller and answers only from the callee, and allows one active/ringing call per user. WebRTC signaling payloads do not contain audio. Speech relay validates the active call, transcript size, and locale before sending text only to the peer.
+The signaling layer verifies that each call belongs to the sending socket, permits offers only from the caller and answers only from the callee, and allows one active/ringing call per user. WebRTC audio remains peer-to-peer unless a caller enables translation; then audio clips are accepted only from a participant in an active call, size-limited, processed by Sarvam, and only the translated text is sent to the peer.
 
 ## End-to-end call flow
 
@@ -148,4 +148,4 @@ Rejecting sends `call:reject` and informs the caller. Either participant can end
 - Presence and call state are process-local. Horizontal scaling requires a shared Socket.IO adapter and shared presence/call coordination (for example Redis), plus sticky sessions when using long-polling.
 - This prototype sends short-lived bearer tokens from the browser and does not persist them across reloads. Add operational monitoring, backup/restore procedures, abuse controls, and a production security review before a public launch.
 - Browser microphone permissions and a working audio device are required. The demo uses audio-only `getUserMedia` and a public STUN endpoint.
-- Browser speech recognition is opt-in per participant and requires a browser that implements `SpeechRecognition` or `webkitSpeechRecognition`. The browser's recognition service may process audio according to that browser's own behavior and privacy policy; Vaanee relays recognized text only and performs no translation.
+- Translation is opt-in per participant and requires browser `MediaRecorder` support plus a configured Sarvam API key. Only English (India) and the 10 Mayura-supported Indian languages are offered. Indic-to-Indic translation uses two Mayura calls through English; translation input is capped at Mayura's 1,000-character limit.

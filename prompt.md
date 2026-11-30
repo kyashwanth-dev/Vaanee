@@ -9,7 +9,7 @@ How it works:
 - The app can be set as the default dialer. It has a keypad, recents, contacts and a normal in-call screen.
 - Calls go over the normal phone network (VoLTE). Only the text travels separately over mobile data.
 - Both people must have Vaanee. Each phone transcribes only its own user's speech and translates it. The other person's phone shows the result. Nobody sees their own words, only the other person's translated words.
-- Transcription uses the Whisper API, in short audio chunks of 2 to 3 seconds. Each transcript goes straight to a translation step, then to the other phone.
+- Transcription uses Sarvam Saaras v4 in short audio chunks. Each transcript goes to Sarvam Mayura for translation, then to the other phone.
 - No text-to-speech and no read-aloud. Captions only.
 
 Voice flow, step by step:
@@ -32,8 +32,8 @@ When things go wrong:
 
 Technical build :
 - Flutter (Dart), targeting Android only. Register the app as a default dialer using the Android Telecom framework (InCallService and the dialer role) through a platform channel.
-- Capture the user's microphone audio in 2 to 3 second chunks and send each to the Whisper API. Use the returned confidence to decide between normal, unclear and repeat states.
-- Send each transcript to a translation API (an LLM or Indic translation model), then deliver the result to the other phone over a WebSocket relay server.
+- Capture the user's microphone audio in short chunks and send each to Sarvam Saaras v4. Use the returned confidence to decide between normal, unclear and repeat states.
+- Send each transcript to Sarvam Mayura, then deliver the result to the other phone over a WebSocket relay server.
 - Match the two phones by phone number and store each user's default language in a simple profile service.
 - Include a  "Demo mode"  with scripted sample calls (Tamil to Hindi, Telugu to Malayalam, Bengali to English) showing a clear case, a noisy case, a low-confidence case and a code-mixed case.
 - Keep the design clean, high-contrast and calm, with one primary action per screen.

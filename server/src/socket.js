@@ -3,10 +3,18 @@ import { pool } from "./db.js";
 import { isValidUserId, normalizeUserId, verifyToken } from "./auth.js";
 import { createCallRegistry } from "./callRegistry.js";
 import { SPEECH_LANGUAGES } from "./routes.js";
+import { createSarvamService } from "./sarvam.js";
 
-export function attachSignaling(io) {
+const MAX_AUDIO_BYTES = 900_000;
+const MIN_AUDIO_INTERVAL_MS = 5000;
+const AUDIO_MIME_TYPES = new Set(["audio/webm", "audio/mp4", "audio/ogg"]);
+
+export function attachSignaling(io, { processAudio = createSarvamService() } = {}) {
   const userSockets = new Map();
+  const socketUsers = new Map();
   const calls = createCallRegistry();
+  const processingSockets = new Set();
+  const lastAudioAt = new Map();
 
   const isOnline = (userId) => (userSockets.get(userId)?.size ?? 0) > 0;
   const socketsFor = (userId) => [...(userSockets.get(userId) ?? [])];
@@ -27,6 +35,9 @@ export function attachSignaling(io) {
         [claims.sub],
       );
       if (!result.rowCount) return next(new Error("unauthorized"));
+      if (!SPEECH_LANGUAGES.includes(result.rows[0].default_language)) {
+        result.rows[0].default_language = "en-IN";
+      }
       socket.data.user = result.rows[0];
       return next();
     } catch (error) {
@@ -37,6 +48,7 @@ export function attachSignaling(io) {
 
   io.on("connection", (socket) => {
     const user = socket.data.user;
+    socketUsers.set(socket.id, user);
     const sockets = userSockets.get(user.user_id) ?? new Set();
     const wasOffline = sockets.size === 0;
     sockets.add(socket.id);
@@ -123,30 +135,82 @@ export function attachSignaling(io) {
       }
     });
 
-    socket.on("speech:send", (payload, acknowledge = () => {}) => {
-      const { callId, text, language } = payload ?? {};
-      const peerSocketId = calls.peerFor(callId, socket.id);
-      if (!peerSocketId) {
-        return acknowledge({ success: false, message: "Speech can only be sent during an active call." });
+    socket.on("speech:language:update", (payload, acknowledge = () => {}) => {
+      if (!SPEECH_LANGUAGES.includes(payload?.language)) {
+        return acknowledge({ success: false, message: "Choose a supported speech language." });
       }
-      if (
-        typeof text !== "string"
-        || !text.trim()
-        || text.length > 2000
-        || !SPEECH_LANGUAGES.includes(language)
-      ) {
-        return acknowledge({ success: false, message: "The transcript is invalid or too long to send." });
-      }
-      io.to(peerSocketId).emit("speech:received", {
-        callId,
-        text: text.trim(),
-        language,
-        from: user.name,
-      });
+      user.default_language = payload.language;
       return acknowledge({ success: true });
     });
 
+    socket.on("speech:audio", async (payload, acknowledge = () => {}) => {
+      const { callId, audio, mimeType } = payload ?? {};
+      const peerSocketId = calls.peerFor(callId, socket.id);
+      if (!peerSocketId) {
+        return acknowledge({ success: false, message: "Speech can only be processed during an active call." });
+      }
+      const audioBuffer = Buffer.isBuffer(audio)
+        ? audio
+        : audio instanceof Uint8Array
+          ? Buffer.from(audio)
+          : null;
+      if (
+        !audioBuffer?.length
+        || audioBuffer.length > MAX_AUDIO_BYTES
+        || typeof mimeType !== "string"
+        || !AUDIO_MIME_TYPES.has(mimeType.split(";")[0].toLowerCase())
+      ) {
+        return acknowledge({ success: false, message: "The audio clip is invalid or too large." });
+      }
+      if (!SPEECH_LANGUAGES.includes(user.default_language)) {
+        return acknowledge({ success: false, message: "Choose a supported speech language." });
+      }
+      const peerUser = socketUsers.get(peerSocketId);
+      if (!peerUser || !SPEECH_LANGUAGES.includes(peerUser.default_language)) {
+        return acknowledge({ success: false, message: "The other caller's speech language is unavailable." });
+      }
+      if (processingSockets.has(socket.id)) {
+        return acknowledge({ success: false, message: "A speech clip is already being processed." });
+      }
+      const lastProcessedAt = lastAudioAt.get(socket.id) ?? 0;
+      if (Date.now() - lastProcessedAt < MIN_AUDIO_INTERVAL_MS) {
+        return acknowledge({ success: false, message: "Please wait before sending another speech clip." });
+      }
+
+      processingSockets.add(socket.id);
+      lastAudioAt.set(socket.id, Date.now());
+      try {
+        const result = await processAudio({
+          audio: audioBuffer,
+          mimeType,
+          sourceLanguage: user.default_language,
+          targetLanguage: peerUser.default_language,
+        });
+        if (calls.peerFor(callId, socket.id) !== peerSocketId || !socketUsers.has(peerSocketId)) {
+          return acknowledge({ success: false, message: "The call ended before speech processing finished." });
+        }
+        if (result?.text) {
+          io.to(peerSocketId).emit("speech:received", {
+            callId,
+            text: result.text,
+            language: peerUser.default_language,
+            sourceLanguage: result.sourceLanguage ?? user.default_language,
+            from: user.name,
+          });
+        }
+        return acknowledge({ success: true, transcribed: Boolean(result?.text) });
+      } catch (error) {
+        console.error("Sarvam speech processing failed:", error);
+        return acknowledge({ success: false, message: "Could not transcribe or translate this clip. Try again." });
+      } finally {
+        processingSockets.delete(socket.id);
+      }
+    });
+
     socket.on("disconnect", () => {
+      socketUsers.delete(socket.id);
+      processingSockets.delete(socket.id);
+      lastAudioAt.delete(socket.id);
       for (const call of calls.endForSocket(socket.id)) {
         notifyCallEnd(call, socket.id, "disconnected");
       }
