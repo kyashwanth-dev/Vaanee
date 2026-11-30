@@ -5,8 +5,6 @@ services:
       POSTGRES_DB: vaanee
       POSTGRES_USER: vaanee
       POSTGRES_PASSWORD: vaanee_dev_password
-    ports:
-      - "5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -14,6 +12,41 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+
+  backend:
+    build:
+      context: .
+      target: backend
+    environment:
+      PORT: 4000
+      DATABASE_URL: postgres://vaanee:vaanee_dev_password@postgres:5432/vaanee
+      JWT_SECRET: ${JWT_SECRET:-vaanee-local-development-secret-change-me}
+      SARVAM_API_KEY: ${SARVAM_API_KEY:-}
+      NODE_ENV: development
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:4000/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  frontend:
+    build:
+      context: .
+      target: frontend
+    ports:
+      - "${APP_PORT:-8080}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
 
 volumes:
   postgres_data:
