@@ -3,9 +3,46 @@ import { io } from "socket.io-client";
 import { API_URL, api } from "./api.js";
 
 const EMPTY_USER = { userId: "", name: "", online: false };
+const TRANSLATION_LANGUAGES = [
+  "English",
+  "Spanish",
+  "French",
+  "German",
+  "Hindi",
+  "Italian",
+  "Japanese",
+  "Korean",
+  "Portuguese",
+  "Russian",
+  "Chinese",
+];
 
 function getErrorMessage(error) {
   return error instanceof Error ? error.message : "Something went wrong.";
+}
+
+function encodePcm16Base64(input, sampleRate) {
+  const ratio = sampleRate / 16000;
+  const sampleCount = Math.floor(input.length / ratio);
+  const pcm = new Int16Array(sampleCount);
+
+  for (let index = 0; index < sampleCount; index += 1) {
+    const start = Math.floor(index * ratio);
+    const end = Math.min(input.length, Math.max(start + 1, Math.floor((index + 1) * ratio)));
+    let sum = 0;
+    for (let sourceIndex = start; sourceIndex < end; sourceIndex += 1) {
+      sum += input[sourceIndex];
+    }
+    const sample = Math.max(-1, Math.min(1, sum / (end - start)));
+    pcm[index] = sample < 0 ? sample * 0x8000 : sample * 0x7fff;
+  }
+
+  const bytes = new Uint8Array(pcm.buffer);
+  let binary = "";
+  for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
+  }
+  return btoa(binary);
 }
 
 export default function App() {
@@ -517,6 +554,7 @@ function CallApp({ token, user, onSignOut }) {
           onEnd={endCall}
           onToggleMute={toggleMute}
           remoteStream={remoteStream}
+          socket={socketRef.current}
         />
       )}
     </main>
@@ -552,15 +590,126 @@ function PeopleList({ people, empty, onAdd, onCall, onRemove, showAdd = false, s
   );
 }
 
-function CallPanel({ call, muted, onEnd, onToggleMute, remoteStream }) {
+function CallPanel({ call, muted, onEnd, onToggleMute, remoteStream, socket }) {
   const audioRef = useRef(null);
   const [audioRoutes, setAudioRoutes] = useState(null);
   const [audioRoute, setAudioRoute] = useState("earpiece");
   const [audioRouteError, setAudioRouteError] = useState("");
+  const [translationEnabled, setTranslationEnabled] = useState(false);
+  const [targetLanguage, setTargetLanguage] = useState("English");
+  const [translationStatus, setTranslationStatus] = useState("off");
+  const [translationError, setTranslationError] = useState("");
+  const [transcript, setTranscript] = useState("");
+  const [transcriptFinal, setTranscriptFinal] = useState(false);
+  const [translation, setTranslation] = useState("");
+  const [translationFinal, setTranslationFinal] = useState(false);
 
   useEffect(() => {
     if (audioRef.current) audioRef.current.srcObject = remoteStream;
   }, [remoteStream]);
+
+  useEffect(() => {
+    if (!translationEnabled) {
+      setTranslationStatus("off");
+      setTranslationError("");
+      return undefined;
+    }
+    if (!remoteStream) {
+      setTranslationStatus("waiting");
+      return undefined;
+    }
+    if (!socket?.connected) {
+      setTranslationStatus("error");
+      setTranslationError("The signaling connection is unavailable.");
+      return undefined;
+    }
+
+    let cancelled = false;
+    let audioContext;
+    let source;
+    let processor;
+    let silentGain;
+    let captureStarted = false;
+    setTranslationStatus("connecting");
+    setTranslationError("");
+    setTranscript("");
+    setTranscriptFinal(false);
+    setTranslation("");
+    setTranslationFinal(false);
+
+    async function startCapture() {
+      if (captureStarted || cancelled) return;
+      captureStarted = true;
+      try {
+        audioContext = new AudioContext({ latencyHint: "interactive" });
+        await audioContext.resume();
+        if (cancelled) return;
+
+        source = audioContext.createMediaStreamSource(remoteStream);
+        processor = audioContext.createScriptProcessor(2048, 1, 1);
+        silentGain = audioContext.createGain();
+        silentGain.gain.value = 0;
+        processor.onaudioprocess = (event) => {
+          if (cancelled || !socket.connected) return;
+          const data = encodePcm16Base64(event.inputBuffer.getChannelData(0), audioContext.sampleRate);
+          socket.emit("translation:audio", { callId: call.callId, data });
+        };
+        source.connect(processor);
+        processor.connect(silentGain);
+        silentGain.connect(audioContext.destination);
+        setTranslationStatus("listening");
+      } catch (error) {
+        setTranslationStatus("error");
+        setTranslationError(`Could not capture call audio: ${getErrorMessage(error)}`);
+      }
+    }
+
+    function handleTranslationUpdate(event) {
+      if (event.callId !== call.callId) return;
+      if (event.type === "status" && event.status === "ready") {
+        setTranslationStatus("connecting");
+        void startCapture();
+      } else if (event.type === "status" && event.status === "closed") {
+        setTranslationStatus("off");
+      } else if (event.type === "error") {
+        setTranslationStatus("error");
+        setTranslationError(event.message);
+      } else if (event.type === "transcript") {
+        setTranscript(event.text);
+        setTranscriptFinal(event.isFinal);
+        if (!event.isFinal) setTranslation("");
+      } else if (event.type === "translation") {
+        setTranslation(event.text);
+        setTranslationFinal(event.isFinal);
+      }
+    }
+
+    socket.on("translation:update", handleTranslationUpdate);
+    socket.emit("translation:start", {
+      callId: call.callId,
+      targetLanguage,
+    }, (response) => {
+      if (!response?.success) {
+        setTranslationStatus("error");
+        setTranslationError(response?.message ?? "Could not start live translation.");
+      }
+    });
+
+    return () => {
+      cancelled = true;
+      socket.off("translation:update", handleTranslationUpdate);
+      socket.emit("translation:stop", { callId: call.callId });
+      if (processor) {
+        processor.onaudioprocess = null;
+        processor.disconnect();
+      }
+      source?.disconnect();
+      silentGain?.disconnect();
+      if (audioContext && audioContext.state !== "closed") {
+        void audioContext.close().catch((error) => console.warn("Could not close captions audio context:", error));
+      }
+    };
+  }, [call.callId, remoteStream, socket, targetLanguage, translationEnabled]);
 
   useEffect(() => {
     let cancelled = false;
@@ -640,6 +789,50 @@ function CallPanel({ call, muted, onEnd, onToggleMute, remoteStream }) {
         <h2>{call.name}</h2>
         <p className="muted">{call.userId}</p>
         <p className="call-status"><span className="status-dot online" />{statusText}</p>
+        <section className="translation-panel" aria-label="Live transcription and translation">
+          <div className="translation-controls">
+            <label htmlFor="translation-language">Translate speech into</label>
+            <select
+              id="translation-language"
+              disabled={translationEnabled}
+              onChange={(event) => setTargetLanguage(event.target.value)}
+              value={targetLanguage}
+            >
+              {TRANSLATION_LANGUAGES.map((language) => <option key={language}>{language}</option>)}
+            </select>
+            <button
+              aria-pressed={translationEnabled}
+              className={translationEnabled ? "translation-toggle selected" : "translation-toggle"}
+              onClick={() => setTranslationEnabled((enabled) => !enabled)}
+              type="button"
+            >
+              {translationEnabled ? "Stop captions" : "Enable captions"}
+            </button>
+          </div>
+          <p className="translation-privacy">
+            Captions send the other caller’s audio to Gemini Live; call audio itself stays peer-to-peer.
+          </p>
+          {translationEnabled && (
+            <div className="translation-captions" aria-live="polite">
+              <p>
+                <span>Transcript · {transcriptFinal ? "Final" : "Interim"}</span>
+                {transcript || (translationStatus === "listening" ? "Listening for speech…" : "Waiting for audio…")}
+              </p>
+              <p>
+                <span>Translation · {translationFinal ? "Final" : "Interim"}</span>
+                {translation || "Translation will appear here…"}
+              </p>
+            </div>
+          )}
+          {translationEnabled && translationStatus !== "error" && (
+            <p className="translation-status" role="status">
+              {translationStatus === "waiting" ? "Waiting for call audio" :
+                translationStatus === "connecting" ? "Connecting to Gemini Live…" :
+                  translationStatus === "listening" ? "Live captions on" : "Starting live captions…"}
+            </p>
+          )}
+          {translationError && <p className="audio-route-error" role="alert">{translationError}</p>}
+        </section>
         <div className="call-actions">
           <button
             aria-pressed={audioRoute === "speaker"}
@@ -658,7 +851,11 @@ function CallPanel({ call, muted, onEnd, onToggleMute, remoteStream }) {
           <button className="hangup-button" onClick={onEnd} type="button"><span aria-hidden="true">☎</span> End call</button>
         </div>
         {audioRouteError && <p className="audio-route-error" role="status">{audioRouteError}</p>}
-        <p className="call-footnote">Your microphone audio is sent directly to the other person.</p>
+        <p className="call-footnote">
+          {translationEnabled
+            ? "Your microphone audio is sent directly to the other person. Live captions process the other caller’s audio with Gemini."
+            : "Your microphone audio is sent directly to the other person."}
+        </p>
       </section>
     </div>
   );

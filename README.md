@@ -1,6 +1,6 @@
 # Vaanee — private audio calling
 
-Vaanee is a mobile-friendly audio-calling prototype. React handles the calling UI and browser media; Express and Socket.IO provide authenticated APIs, online presence, and WebRTC signaling. Audio is sent peer-to-peer and is not recorded or relayed by this server.
+Vaanee is a mobile-friendly audio-calling prototype. React handles the calling UI and browser media; Express and Socket.IO provide authenticated APIs, online presence, and WebRTC signaling. Call audio stays peer-to-peer by default. When a participant explicitly enables live captions, the other caller's received audio is streamed to Gemini Live for transcription and translation.
 
 ## Run locally
 
@@ -30,11 +30,14 @@ flowchart LR
   A <-->|Socket.IO: presence and call signaling| E[Socket.IO server]
   C <-->|Socket.IO: presence and call signaling| E
   A <-->|WebRTC audio: DTLS-SRTP| C
+  A -. optional captions .-> E
+  C -. optional captions .-> E
+  E <-->|server-side websocket| G[Gemini Live API]
   A -. ICE connectivity checks .-> C
   C -. ICE connectivity checks .-> A
 ```
 
-The API and Socket.IO server share one Node.js process and PostgreSQL pool. User accounts and contacts are stored in PostgreSQL. Presence and in-progress call state are held in memory; WebRTC SDP and ICE candidates are relayed through Socket.IO, while audio media flows directly between browsers. A signaling disconnect ends that socket's active call. Multiple signed-in sockets keep the user online, but a call is bound to the specific browser session that answered.
+The API and Socket.IO server share one Node.js process and PostgreSQL pool. User accounts and contacts are stored in PostgreSQL. Presence and in-progress call state are held in memory; WebRTC SDP and ICE candidates are relayed through Socket.IO, while audio media flows directly between browsers. If captions are enabled, the browser sends a copy of the incoming call audio through the authenticated Socket.IO connection to a server-side Gemini Live websocket. The Gemini API key is never sent to the browser. A signaling disconnect ends that socket's active call and translation session. Multiple signed-in sockets keep the user online, but a call is bound to the specific browser session that answered.
 
 ## Database schema
 
@@ -93,8 +96,11 @@ Connect with the short-lived JWT in the Socket.IO auth payload: `io(API_URL, { a
 | Client ↔ server ↔ peer | `call:ice-candidate` | `{ callId, data: RTCIceCandidate }` |
 | Client → server | `call:end` | `{ callId }` |
 | Server → peer | `call:ended` | `{ callId, reason: "hangup" | "disconnected" }` |
+| Client → server | `translation:start` / `translation:stop` | `{ callId, targetLanguage }` / `{ callId }`; start requires an active call |
+| Client → server | `translation:audio` | `{ callId, data }`; base64 PCM16 audio at 16 kHz |
+| Server → client | `translation:update` | Interim/final transcript, translation, and session status |
 
-The signaling layer verifies that each call belongs to the sending socket, permits offers only from the caller and answers only from the callee, and allows one active/ringing call per user. Signaling payloads never contain audio.
+The signaling layer verifies that each call belongs to the sending socket, permits offers only from the caller and answers only from the callee, and allows one active/ringing call per user. WebRTC signaling payloads do not contain audio; opt-in caption audio is sent separately over the authenticated Socket.IO connection.
 
 ## End-to-end call flow
 
@@ -140,3 +146,4 @@ Rejecting sends `call:reject` and informs the caller. Either participant can end
 - Presence and call state are process-local. Horizontal scaling requires a shared Socket.IO adapter and shared presence/call coordination (for example Redis), plus sticky sessions when using long-polling.
 - This prototype sends short-lived bearer tokens from the browser and does not persist them across reloads. Add operational monitoring, backup/restore procedures, abuse controls, and a production security review before a public launch.
 - Browser microphone permissions and a working audio device are required. The demo uses audio-only `getUserMedia` and a public STUN endpoint.
+- Live captions are opt-in per participant. Add `GEMINI_API_KEY` to `server/.env`; `GEMINI_LIVE_MODEL` defaults to `gemini-3.8-live`. Captioning streams the other caller's audio to Google's Gemini API and is subject to the selected Google AI project's availability, quotas, and pricing.
