@@ -98,6 +98,6 @@ async function readSarvamResponse(response, operation) {
 
 function audioFilename(mimeType) {
   const subtype = mimeType.split(";")[0].split("/")[1];
-  const extension = subtype === "webm" ? "webm" : subtype === "ogg" ? "ogg" : "mp4";
+  const extension = subtype === "wav" ? "wav" : subtype === "webm" ? "webm" : subtype === "ogg" ? "ogg" : "mp4";
   return `speech.${extension}`;
 }

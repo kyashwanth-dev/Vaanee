@@ -101,7 +101,7 @@ test("transcribes and translates audio only for the active call peer", async () 
     const processAudio = async (request) => {
       assert.deepEqual(request, {
         audio: Buffer.from("audio"),
-        mimeType: "audio/webm;codecs=opus",
+        mimeType: "audio/wav",
         sourceLanguage: "hi-IN",
         targetLanguage: "ta-IN",
       });
@@ -133,7 +133,7 @@ test("transcribes and translates audio only for the active call peer", async () 
     await alice.trigger("speech:audio", {
       callId,
       audio: Buffer.from("audio"),
-      mimeType: "audio/webm;codecs=opus",
+      mimeType: "audio/wav",
     }, (result) => { response = result; });
 
     assert.deepEqual(io.events.find((event) => event.event === "speech:received"), {

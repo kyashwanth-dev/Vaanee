@@ -7,7 +7,7 @@ import { createSarvamService } from "./sarvam.js";
 
 const MAX_AUDIO_BYTES = 900_000;
 const MIN_AUDIO_INTERVAL_MS = 5000;
-const AUDIO_MIME_TYPES = new Set(["audio/webm", "audio/mp4", "audio/ogg"]);
+const AUDIO_MIME_TYPES = new Set(["audio/webm", "audio/mp4", "audio/ogg", "audio/wav"]);
 
 export function attachSignaling(io, { processAudio = createSarvamService() } = {}) {
   const userSockets = new Map();
