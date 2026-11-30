@@ -2,18 +2,50 @@ services:
   postgres:
     image: postgres:16-alpine
     environment:
-      POSTGRES_DB: vaanee
-      POSTGRES_USER: vaanee
-      POSTGRES_PASSWORD: vaanee_dev_password
+      POSTGRES_DB: ${POSTGRES_DB:-vaanee}
+      POSTGRES_USER: ${POSTGRES_USER:-vaanee}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-vaanee_dev_password}
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U vaanee -d vaanee"]
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
       interval: 5s
       timeout: 5s
       retries: 10
+    restart: unless-stopped
+
+  server:
+    image: 127yashu/vaanee-server:1.0.0
+    environment:
+      NODE_ENV: production
+      PORT: 4000
+      DATABASE_URL: postgres://${POSTGRES_USER:-vaanee}:${POSTGRES_PASSWORD:-vaanee_dev_password}@postgres:5432/${POSTGRES_DB:-vaanee}
+      DATABASE_SSL: "false"
+      JWT_SECRET: ${JWT_SECRET:-vaanee-local-development-secret-change-before-deployment}
+      SARVAM_API_KEY: ${SARVAM_API_KEY:-}
+    ports:
+      - "127.0.0.1:4000:4000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    restart: unless-stopped
+
+  client:
+    image: 127yashu/vaanee-client:1.0.0
+    ports:
+      - "127.0.0.1:5173:80"
+    depends_on:
+      server:
+        condition: service_healthy
+    restart: unless-stopped
 
 volumes:
   postgres_data:

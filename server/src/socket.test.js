@@ -48,7 +48,7 @@ class FakeSocket {
 test("explains Sarvam configuration and provider failures", () => {
   assert.equal(
     speechProcessingErrorMessage(new Error("SARVAM_API_KEY is not configured.")),
-    "Sarvam is not configured on the server. Set SARVAM_API_KEY in server/.env.",
+    "Sarvam is not configured on the server. Set SARVAM_API_KEY in the app environment.",
   );
   assert.equal(
     speechProcessingErrorMessage(new Error("Transcription request failed with status 403.")),

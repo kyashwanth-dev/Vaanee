@@ -17,6 +17,9 @@ for (const name of required) {
 if (process.env.JWT_SECRET.length < 32) {
   throw new Error("JWT_SECRET must be at least 32 characters.");
 }
+if (!process.env.SARVAM_API_KEY) {
+  console.warn("SARVAM_API_KEY is not set; starting without speech transcription and translation.");
+}
 
 await initializeDatabase();
 

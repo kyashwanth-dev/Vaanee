@@ -1,5 +1,4 @@
-const API_URL = import.meta.env.VITE_API_URL ?? "https://rebate-unlock-workout-love.trycloudflare.com";
-console.log("API_URL:", API_URL);
+const API_URL = import.meta.env.VITE_API_URL ?? "http://localhost:4000";
 export async function api(path, { token, ...options } = {}) {
   const response = await fetch(`${API_URL}/api${path}`, {
     ...options,

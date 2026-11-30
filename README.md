@@ -6,19 +6,15 @@ Vaanee is a mobile-friendly audio-calling prototype. React handles the calling U
 
 See [SETUP.md](SETUP.md) for the complete setup and run instructions.
 
-Requirements: Node.js 20+, npm, and Docker (or a PostgreSQL 15+ instance).
+Requirements: Docker with Compose. Node.js 20+ and npm are needed only to run the app outside Docker.
 
 ```sh
-docker compose up -d postgres
-cp server/.env.example server/.env
-# Set JWT_SECRET in server/.env to a random value of at least 32 characters.
-npm install
-npm run dev
+docker compose up
 ```
 
-Open [http://localhost:5173](http://localhost:5173). Register two accounts in separate browsers or browser profiles to try calling. The backend listens on port 4000; `GET /health` is its liveness endpoint. Run checks with `npm test` and create the frontend bundle with `npm run build`.
+Open [http://localhost:5173](http://localhost:5173). Register two accounts in separate browsers or browser profiles to try calling. The API and Socket.IO server listen on port 4000, with `GET /health` as its liveness endpoint. PostgreSQL listens on localhost port 5432. Run checks with `npm test` and create the frontend bundle with `npm run build`.
 
-To use a different frontend origin, set `CLIENT_ORIGIN` in `server/.env`. The optional frontend variable `VITE_API_URL` changes the API/Socket.IO origin from `http://localhost:4000`.
+No `.env` file is needed to start locally; Compose supplies development-only defaults for `DATABASE_URL` and `JWT_SECRET`. Replace the default secret before sharing the app beyond local development. `SARVAM_API_KEY` is optional: without it, the app still starts and logs that transcription and translation are disabled. See [SETUP.md](SETUP.md) for environment variables, local development, and Docker commands.
 
 ## Architecture
 
@@ -143,7 +139,7 @@ Rejecting sends `call:reject` and informs the caller. Either participant can end
 
 ## Deployment notes
 
-- Serve the app and API over HTTPS in production; browsers require a secure context for microphone access. Configure a strict production `CLIENT_ORIGIN`, a strong unique `JWT_SECRET`, PostgreSQL TLS, and secret management outside the repository.
+- Serve the app and API over HTTPS in production; browsers require a secure context for microphone access. Configure a strong unique `JWT_SECRET`, PostgreSQL TLS, and secret management outside the repository.
 - STUN is configured in the browser. Direct peer connectivity is not available on every network; production deployments should add a managed TURN service and supply its short-lived credentials through deployment configuration.
 - Presence and call state are process-local. Horizontal scaling requires a shared Socket.IO adapter and shared presence/call coordination (for example Redis), plus sticky sessions when using long-polling.
 - This prototype sends short-lived bearer tokens from the browser and does not persist them across reloads. Add operational monitoring, backup/restore procedures, abuse controls, and a production security review before a public launch.

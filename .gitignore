@@ -3,5 +3,7 @@ dist/
 .env
 .env.*
 .env.example
+!.env.example
+!**/.env.example
 coverage/
 *.log

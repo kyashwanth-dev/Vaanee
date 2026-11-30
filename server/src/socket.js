@@ -235,7 +235,7 @@ export function attachSignaling(io, { processAudio = createSarvamService() } = {
 export function speechProcessingErrorMessage(error) {
   const message = error instanceof Error ? error.message : "";
   if (message === "SARVAM_API_KEY is not configured.") {
-    return "Sarvam is not configured on the server. Set SARVAM_API_KEY in server/.env.";
+    return "Sarvam is not configured on the server. Set SARVAM_API_KEY in the app environment.";
   }
   if (/request failed with status (401|403)\./.test(message)) {
     return "Sarvam rejected the API key. Check SARVAM_API_KEY and your Sarvam subscription.";
