@@ -179,6 +179,7 @@ function CallApp({ token, user, onSignOut }) {
   const [notice, setNotice] = useState("");
   const [muted, setMuted] = useState(false);
   const [remoteStream, setRemoteStream] = useState(null);
+  const [localStream, setLocalStream] = useState(null);
   const socketRef = useRef(null);
   const incomingRef = useRef(null);
   const peerRef = useRef(null);
@@ -197,6 +198,7 @@ function CallApp({ token, user, onSignOut }) {
     peerRef.current = null;
     localStreamRef.current?.getTracks().forEach((track) => track.stop());
     localStreamRef.current = null;
+    setLocalStream(null);
     activeCallIdRef.current = "";
     queuedCandidatesRef.current = [];
     setRemoteStream(null);
@@ -213,6 +215,7 @@ function CallApp({ token, user, onSignOut }) {
     if (peerRef.current) return peerRef.current;
     const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
     localStreamRef.current = stream;
+    setLocalStream(stream);
     const peer = new RTCPeerConnection({
       iceServers: [{ urls: "stun:stun.l.google.com:19302" }],
     });
@@ -553,6 +556,7 @@ function CallApp({ token, user, onSignOut }) {
           muted={muted}
           onEnd={endCall}
           onToggleMute={toggleMute}
+          localStream={localStream}
           remoteStream={remoteStream}
           socket={socketRef.current}
         />
@@ -590,7 +594,7 @@ function PeopleList({ people, empty, onAdd, onCall, onRemove, showAdd = false, s
   );
 }
 
-function CallPanel({ call, muted, onEnd, onToggleMute, remoteStream, socket }) {
+function CallPanel({ call, localStream, muted, onEnd, onToggleMute, remoteStream, socket }) {
   const audioRef = useRef(null);
   const [audioRoutes, setAudioRoutes] = useState(null);
   const [audioRoute, setAudioRoute] = useState("earpiece");
@@ -599,6 +603,10 @@ function CallPanel({ call, muted, onEnd, onToggleMute, remoteStream, socket }) {
   const [targetLanguage, setTargetLanguage] = useState("English");
   const [translationStatus, setTranslationStatus] = useState("off");
   const [translationError, setTranslationError] = useState("");
+  const [deliveryStatus, setDeliveryStatus] = useState("");
+  const [receivedTranslation, setReceivedTranslation] = useState(null);
+  const completedTranscriptRef = useRef("");
+  const completedTranslationRef = useRef("");
   const [transcript, setTranscript] = useState("");
   const [transcriptFinal, setTranscriptFinal] = useState(false);
   const [translation, setTranslation] = useState("");
@@ -609,12 +617,27 @@ function CallPanel({ call, muted, onEnd, onToggleMute, remoteStream, socket }) {
   }, [remoteStream]);
 
   useEffect(() => {
+    const handleReceivedTranslation = (event) => {
+      if (event.callId === call.callId) setReceivedTranslation(event);
+    };
+    socket?.on("translation:received", handleReceivedTranslation);
+    return () => socket?.off("translation:received", handleReceivedTranslation);
+  }, [call.callId, socket]);
+
+  useEffect(() => {
+    if (muted && translationEnabled) {
+      setTranslationEnabled(false);
+      setDeliveryStatus("Listening stopped because your microphone was muted.");
+    }
+  }, [muted, translationEnabled]);
+
+  useEffect(() => {
     if (!translationEnabled) {
       setTranslationStatus("off");
       setTranslationError("");
       return undefined;
     }
-    if (!remoteStream) {
+    if (!remoteStream || !localStream) {
       setTranslationStatus("waiting");
       return undefined;
     }
@@ -632,6 +655,8 @@ function CallPanel({ call, muted, onEnd, onToggleMute, remoteStream, socket }) {
     let captureStarted = false;
     setTranslationStatus("connecting");
     setTranslationError("");
+    completedTranscriptRef.current = "";
+    completedTranslationRef.current = "";
     setTranscript("");
     setTranscriptFinal(false);
     setTranslation("");
@@ -645,7 +670,7 @@ function CallPanel({ call, muted, onEnd, onToggleMute, remoteStream, socket }) {
         await audioContext.resume();
         if (cancelled) return;
 
-        source = audioContext.createMediaStreamSource(remoteStream);
+        source = audioContext.createMediaStreamSource(localStream);
         processor = audioContext.createScriptProcessor(2048, 1, 1);
         silentGain = audioContext.createGain();
         silentGain.gain.value = 0;
@@ -675,11 +700,28 @@ function CallPanel({ call, muted, onEnd, onToggleMute, remoteStream, socket }) {
         setTranslationStatus("error");
         setTranslationError(event.message);
       } else if (event.type === "transcript") {
-        setTranscript(event.text);
+        if (event.isFinal) {
+          completedTranscriptRef.current = [completedTranscriptRef.current, event.text]
+            .filter(Boolean)
+            .join(" ");
+          setTranscript(completedTranscriptRef.current);
+        } else {
+          setTranscript([completedTranscriptRef.current, event.text].filter(Boolean).join(" "));
+        }
         setTranscriptFinal(event.isFinal);
-        if (!event.isFinal) setTranslation("");
+        if (!event.isFinal) {
+          setTranslation(completedTranslationRef.current);
+          setTranslationFinal(false);
+        }
       } else if (event.type === "translation") {
-        setTranslation(event.text);
+        if (event.isFinal) {
+          completedTranslationRef.current = [completedTranslationRef.current, event.text]
+            .filter(Boolean)
+            .join(" ");
+          setTranslation(completedTranslationRef.current);
+        } else {
+          setTranslation([completedTranslationRef.current, event.text].filter(Boolean).join(" "));
+        }
         setTranslationFinal(event.isFinal);
       }
     }
@@ -706,10 +748,10 @@ function CallPanel({ call, muted, onEnd, onToggleMute, remoteStream, socket }) {
       source?.disconnect();
       silentGain?.disconnect();
       if (audioContext && audioContext.state !== "closed") {
-        void audioContext.close().catch((error) => console.warn("Could not close captions audio context:", error));
+        void audioContext.close().catch((error) => console.warn("Could not close translation audio context:", error));
       }
     };
-  }, [call.callId, remoteStream, socket, targetLanguage, translationEnabled]);
+  }, [call.callId, localStream, remoteStream, socket, targetLanguage, translationEnabled]);
 
   useEffect(() => {
     let cancelled = false;
@@ -774,6 +816,33 @@ function CallPanel({ call, muted, onEnd, onToggleMute, remoteStream, socket }) {
     }
   }
 
+  function toggleTranslation() {
+    if (!translationEnabled) {
+      setDeliveryStatus("");
+      setTranslationEnabled(true);
+      return;
+    }
+
+    setTranslationEnabled(false);
+    const text = translation.trim();
+    if (!text) {
+      setDeliveryStatus("No translated speech is ready to send.");
+      return;
+    }
+
+    socket.emit("translation:send", {
+      callId: call.callId,
+      text,
+      language: targetLanguage,
+    }, (response) => {
+      if (!response?.success) {
+        setDeliveryStatus(response?.message ?? "Could not send the translation.");
+        return;
+      }
+      setDeliveryStatus("Translation sent.");
+    });
+  }
+
   const statusText = call.status === "ringing"
     ? "Calling…"
     : remoteStream
@@ -789,9 +858,9 @@ function CallPanel({ call, muted, onEnd, onToggleMute, remoteStream, socket }) {
         <h2>{call.name}</h2>
         <p className="muted">{call.userId}</p>
         <p className="call-status"><span className="status-dot online" />{statusText}</p>
-        <section className="translation-panel" aria-label="Live transcription and translation">
+        <section className="translation-panel" aria-label="Speech translation">
           <div className="translation-controls">
-            <label htmlFor="translation-language">Translate speech into</label>
+            <label htmlFor="translation-language">Translate your speech into</label>
             <select
               id="translation-language"
               disabled={translationEnabled}
@@ -803,16 +872,18 @@ function CallPanel({ call, muted, onEnd, onToggleMute, remoteStream, socket }) {
             <button
               aria-pressed={translationEnabled}
               className={translationEnabled ? "translation-toggle selected" : "translation-toggle"}
-              onClick={() => setTranslationEnabled((enabled) => !enabled)}
+              disabled={muted}
+              onClick={toggleTranslation}
               type="button"
             >
-              {translationEnabled ? "Stop captions" : "Enable captions"}
+              <span aria-hidden="true" className="translation-send-icon">➤</span>
+              {translationEnabled ? "Stop & send" : "Start listening"}
             </button>
           </div>
           <p className="translation-privacy">
-            Captions send the other caller’s audio to Gemini Live; call audio itself stays peer-to-peer.
+            When you start listening, your microphone audio is translated by Gemini Live. Stop to send the translation to the other caller.
           </p>
-          {translationEnabled && (
+          {(translationEnabled || transcript || translation) && (
             <div className="translation-captions" aria-live="polite">
               <p>
                 <span>Transcript · {transcriptFinal ? "Final" : "Interim"}</span>
@@ -828,7 +899,14 @@ function CallPanel({ call, muted, onEnd, onToggleMute, remoteStream, socket }) {
             <p className="translation-status" role="status">
               {translationStatus === "waiting" ? "Waiting for call audio" :
                 translationStatus === "connecting" ? "Connecting to Gemini Live…" :
-                  translationStatus === "listening" ? "Live captions on" : "Starting live captions…"}
+                  translationStatus === "listening" ? "Listening to your speech" : "Starting translation…"}
+            </p>
+          )}
+          {deliveryStatus && <p className="translation-status" role="status">{deliveryStatus}</p>}
+          {receivedTranslation && (
+            <p className="received-translation" aria-live="polite">
+              <span>Translation from {receivedTranslation.from} · {receivedTranslation.language}</span>
+              {receivedTranslation.text}
             </p>
           )}
           {translationError && <p className="audio-route-error" role="alert">{translationError}</p>}
@@ -853,7 +931,7 @@ function CallPanel({ call, muted, onEnd, onToggleMute, remoteStream, socket }) {
         {audioRouteError && <p className="audio-route-error" role="status">{audioRouteError}</p>}
         <p className="call-footnote">
           {translationEnabled
-            ? "Your microphone audio is sent directly to the other person. Live captions process the other caller’s audio with Gemini."
+            ? "Your microphone audio is sent directly to the other person and to Gemini for translation."
             : "Your microphone audio is sent directly to the other person."}
         </p>
       </section>

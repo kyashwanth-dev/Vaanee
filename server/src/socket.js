@@ -206,6 +206,29 @@ export function attachSignaling(io) {
       if (typeof payload?.callId === "string") stopTranslation(socket.id, payload.callId);
     });
 
+    socket.on("translation:send", (payload, acknowledge = () => {}) => {
+      const { callId, text, language } = payload ?? {};
+      const peerSocketId = calls.peerFor(callId, socket.id);
+      if (!peerSocketId) {
+        return acknowledge({ success: false, message: "Translation can only be sent during an active call." });
+      }
+      if (
+        typeof text !== "string"
+        || !text.trim()
+        || text.length > 2000
+        || !SUPPORTED_TRANSLATION_LANGUAGES.includes(language)
+      ) {
+        return acknowledge({ success: false, message: "The translation is invalid or too long to send." });
+      }
+      io.to(peerSocketId).emit("translation:received", {
+        callId,
+        text: text.trim(),
+        language,
+        from: user.name,
+      });
+      return acknowledge({ success: true });
+    });
+
     socket.on("disconnect", () => {
       for (const call of calls.endForSocket(socket.id)) {
         stopCallTranslations(call);
