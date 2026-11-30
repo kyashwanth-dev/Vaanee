@@ -15,16 +15,6 @@ const SPEECH_LANGUAGES = [
   { code: "gu-IN", name: "Gujarati" },
   { code: "pa-IN", name: "Punjabi" },
   { code: "or-IN", name: "Odia" },
-  { code: "en-US", name: "English (US)" },
-  { code: "es-ES", name: "Spanish" },
-  { code: "fr-FR", name: "French" },
-  { code: "de-DE", name: "German" },
-  { code: "it-IT", name: "Italian" },
-  { code: "ja-JP", name: "Japanese" },
-  { code: "ko-KR", name: "Korean" },
-  { code: "pt-BR", name: "Portuguese" },
-  { code: "ru-RU", name: "Russian" },
-  { code: "zh-CN", name: "Chinese" },
 ];
 
 function getErrorMessage(error) {
@@ -399,6 +389,7 @@ function CallApp({ token, user, onSignOut, onUserUpdate }) {
         body: JSON.stringify({ defaultLanguage }),
       });
       onUserUpdate(data.user);
+      socketRef.current?.emit("speech:language:update", { language: defaultLanguage });
       setNotice("Default speech language saved.");
     } catch (error) {
       setNotice(getErrorMessage(error));
@@ -576,6 +567,7 @@ function CallApp({ token, user, onSignOut, onUserUpdate }) {
         <CallPanel
           call={activeCall}
           defaultLanguage={user.defaultLanguage ?? "en-IN"}
+          localStream={localStream}
           muted={muted}
           onEnd={endCall}
           onToggleMute={toggleMute}
@@ -616,7 +608,7 @@ function PeopleList({ people, empty, onAdd, onCall, onRemove, showAdd = false, s
   );
 }
 
-function CallPanel({ call, defaultLanguage, muted, onEnd, onToggleMute, remoteStream, socket }) {
+function CallPanel({ call, defaultLanguage, localStream, muted, onEnd, onToggleMute, remoteStream, socket }) {
   const audioRef = useRef(null);
   const [audioRoutes, setAudioRoutes] = useState(null);
   const [audioRoute, setAudioRoute] = useState("earpiece");
@@ -626,7 +618,6 @@ function CallPanel({ call, defaultLanguage, muted, onEnd, onToggleMute, remoteSt
   const [speechError, setSpeechError] = useState("");
   const [deliveryStatus, setDeliveryStatus] = useState("");
   const [receivedTranscript, setReceivedTranscript] = useState(null);
-  const [transcript, setTranscript] = useState("");
 
   useEffect(() => {
     if (audioRef.current) audioRef.current.srcObject = remoteStream;
@@ -643,7 +634,7 @@ function CallPanel({ call, defaultLanguage, muted, onEnd, onToggleMute, remoteSt
   useEffect(() => {
     if (muted && speechEnabled) {
       setSpeechEnabled(false);
-      setDeliveryStatus("Speech recognition stopped because your microphone was muted.");
+      setDeliveryStatus("Translation stopped because your microphone was muted.");
     }
   }, [muted, speechEnabled]);
 
@@ -652,90 +643,78 @@ function CallPanel({ call, defaultLanguage, muted, onEnd, onToggleMute, remoteSt
       setSpeechStatus("off");
       return undefined;
     }
-    const SpeechRecognition = window.SpeechRecognition ?? window.webkitSpeechRecognition;
-    if (!SpeechRecognition) {
+    if (!window.MediaRecorder || !localStream) {
       setSpeechEnabled(false);
-      setSpeechError("Speech recognition is not supported by this browser.");
+      setSpeechError("Audio transcription is not supported by this browser.");
       return undefined;
     }
 
     let active = true;
-    let restartTimer;
-    let recognitionStarted = false;
-    setTranscript("");
+    let segmentTimer;
+    let recorder;
     setSpeechError("");
     setSpeechStatus("starting");
-    const recognition = new SpeechRecognition();
-    recognition.lang = defaultLanguage;
-    recognition.continuous = true;
-    recognition.interimResults = true;
-    recognition.maxAlternatives = 1;
-    recognition.onstart = () => {
-      recognitionStarted = true;
-      setSpeechStatus("listening");
-    };
-    recognition.onresult = (event) => {
-      let finalText = "";
-      let interimText = "";
-      for (let index = event.resultIndex; index < event.results.length; index += 1) {
-        const result = event.results[index];
-        const text = result[0]?.transcript?.trim();
-        if (!text) continue;
-        if (result.isFinal) finalText = [finalText, text].filter(Boolean).join(" ");
-        else interimText = [interimText, text].filter(Boolean).join(" ");
-      }
-      if (interimText) setTranscript(interimText);
-      if (!finalText || !active) return;
-      setTranscript(finalText);
-      if (!socket?.connected) {
-        setDeliveryStatus("Transcript was not sent because the signaling connection is unavailable.");
-        return;
-      }
-      socket.emit("speech:send", {
-        callId: call.callId,
-        text: finalText,
-        language: defaultLanguage,
-      }, (response) => {
-        setDeliveryStatus(response?.success ? "Transcript sent." : response?.message ?? "Could not send transcript.");
-      });
-    };
-    recognition.onerror = (event) => {
-      if (!active || event.error === "no-speech" || event.error === "aborted") return;
-      setSpeechError(`Speech recognition failed: ${event.error}.`);
-      setSpeechEnabled(false);
-    };
-    recognition.onend = () => {
-      recognitionStarted = false;
+
+    const supportedMimeType = [
+      "audio/webm;codecs=opus",
+      "audio/mp4",
+      "audio/ogg;codecs=opus",
+      "audio/webm",
+    ].find((mimeType) => MediaRecorder.isTypeSupported(mimeType));
+
+    async function recordSegment() {
       if (!active) return;
-      restartTimer = window.setTimeout(() => {
+      try {
+        const options = supportedMimeType ? { mimeType: supportedMimeType } : undefined;
+        recorder = new MediaRecorder(localStream, options);
+        const chunks = [];
+        const clip = await new Promise((resolve, reject) => {
+          recorder.ondataavailable = (event) => {
+            if (event.data.size) chunks.push(event.data);
+          };
+          recorder.onerror = () => reject(new Error("The audio clip could not be recorded."));
+          recorder.onstop = () => resolve(new Blob(chunks, { type: recorder.mimeType }));
+          recorder.start();
+          setSpeechStatus("listening");
+          segmentTimer = window.setTimeout(() => recorder?.stop(), 7000);
+        });
         if (!active) return;
-        try {
-          recognition.start();
-          recognitionStarted = true;
-        } catch (error) {
-          setSpeechError(`Could not restart speech recognition: ${getErrorMessage(error)}`);
-          setSpeechEnabled(false);
+        if (clip.size && socket?.connected) {
+          setSpeechStatus("processing");
+          socket.timeout(90_000).emit("speech:audio", {
+            callId: call.callId,
+            audio: clip,
+            mimeType: clip.type,
+          }, (error, response) => {
+            if (!active) return;
+            if (error) {
+              setDeliveryStatus("Speech processing timed out. Check your connection and try again.");
+            } else if (!response?.success) {
+              setDeliveryStatus(response?.message ?? "Could not process this audio clip.");
+            } else {
+              setDeliveryStatus(response.transcribed ? "Translated caption sent." : "No speech detected in the last clip.");
+            }
+            if (active) segmentTimer = window.setTimeout(() => void recordSegment(), 0);
+          });
+          return;
         }
-      }, 250);
-    };
-    try {
-      recognition.start();
-      recognitionStarted = true;
-    } catch (error) {
-      setSpeechError(`Could not start speech recognition: ${getErrorMessage(error)}`);
-      setSpeechEnabled(false);
+        if (clip.size) setDeliveryStatus("Speech was not sent because the connection is unavailable.");
+        segmentTimer = window.setTimeout(() => void recordSegment(), 0);
+      } catch (error) {
+        if (!active) return;
+        setSpeechError(getErrorMessage(error));
+        setSpeechEnabled(false);
+      }
     }
+
+    void recordSegment();
 
     return () => {
       active = false;
-      window.clearTimeout(restartTimer);
-      recognition.onstart = null;
-      recognition.onerror = null;
-      recognition.onresult = null;
-      recognition.onend = null;
-      if (recognitionStarted) recognition.stop();
+      window.clearTimeout(segmentTimer);
+      if (recorder?.state === "recording") recorder.stop();
     };
-  }, [call.callId, defaultLanguage, socket, speechEnabled]);
+  }, [call.callId, localStream, socket, speechEnabled]);
 
   useEffect(() => {
     let cancelled = false;
@@ -800,7 +779,7 @@ function CallPanel({ call, defaultLanguage, muted, onEnd, onToggleMute, remoteSt
     }
   }
 
-  function toggleSpeechRecognition() {
+  function toggleTranslation() {
     setDeliveryStatus("");
     setSpeechError("");
     setSpeechEnabled((enabled) => !enabled);
@@ -821,37 +800,35 @@ function CallPanel({ call, defaultLanguage, muted, onEnd, onToggleMute, remoteSt
         <h2>{call.name}</h2>
         <p className="muted">{call.userId}</p>
         <p className="call-status"><span className="status-dot online" />{statusText}</p>
-        <section className="speech-panel" aria-label="Speech transcription">
+        <section className="speech-panel" aria-label="Speech translation">
           <div className="speech-controls">
             <span className="speech-language">{languageName(defaultLanguage)}</span>
             <button
               aria-pressed={speechEnabled}
               className={speechEnabled ? "speech-toggle selected" : "speech-toggle"}
               disabled={muted || !remoteStream}
-              onClick={toggleSpeechRecognition}
+              onClick={toggleTranslation}
               type="button"
             >
-              {speechEnabled ? "Stop transcription" : "Transcribe my speech"}
+              {speechEnabled ? "Stop translation" : "Translate my speech"}
             </button>
           </div>
           <p className="speech-privacy">
-            Your browser's speech service may process microphone audio. Vaanee relays finalized text only to the other caller; no translation is performed.
+            When enabled, short microphone clips are sent to Sarvam AI for transcription and translation into the other caller’s language. Your speech is not shown back to you.
           </p>
-          {(speechEnabled || transcript) && (
-            <div className="speech-captions" aria-live="polite">
-              <span>Your speech</span>
-              <p>{transcript || (speechStatus === "listening" ? "Listening…" : "Waiting for speech…")}</p>
-            </div>
-          )}
           {speechEnabled && (
             <p className="speech-status" role="status">
-              {speechStatus === "listening" ? "Listening to your speech" : "Starting speech recognition…"}
+              {speechStatus === "listening"
+                ? "Listening to your speech"
+                : speechStatus === "processing"
+                  ? "Transcribing and translating…"
+                  : "Starting translation…"}
             </p>
           )}
           {deliveryStatus && <p className="speech-status" role="status">{deliveryStatus}</p>}
           {receivedTranscript && (
             <p className="received-transcript" aria-live="polite">
-              <span>Speech from {receivedTranscript.from} · {languageName(receivedTranscript.language)}</span>
+              <span>Translated from {receivedTranscript.from} · {languageName(receivedTranscript.sourceLanguage)}</span>
               {receivedTranscript.text}
             </p>
           )}

@@ -20,16 +20,6 @@ export const SPEECH_LANGUAGES = [
   "gu-IN",
   "pa-IN",
   "or-IN",
-  "en-US",
-  "es-ES",
-  "fr-FR",
-  "de-DE",
-  "it-IT",
-  "ja-JP",
-  "ko-KR",
-  "pt-BR",
-  "ru-RU",
-  "zh-CN",
 ];
 
 export function createApiRouter({ isOnline }) {
@@ -202,7 +192,7 @@ function publicUser(user, online) {
     userId: user.user_id,
     name: user.name,
     online,
-    defaultLanguage: user.default_language ?? "en-IN",
+    defaultLanguage: SPEECH_LANGUAGES.includes(user.default_language) ? user.default_language : "en-IN",
   };
 }
 

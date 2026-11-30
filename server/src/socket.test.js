@@ -45,7 +45,7 @@ class FakeSocket {
   }
 }
 
-test("relays a validated transcript only to the active call peer", async () => {
+test("transcribes and translates audio only for the active call peer", async () => {
   const originalQuery = pool.query;
   pool.query = async (query, params) => {
     if (query.includes("WHERE user_id = $1")) {
@@ -59,9 +59,28 @@ test("relays a validated transcript only to the active call peer", async () => {
 
   try {
     const io = new FakeIo();
-    attachSignaling(io);
-    const alice = new FakeSocket("socket-a", { id: 1, user_id: "@alice", name: "Alice" });
-    const bob = new FakeSocket("socket-b", { id: 2, user_id: "@bob", name: "Bob" });
+    const processAudio = async (request) => {
+      assert.deepEqual(request, {
+        audio: Buffer.from("audio"),
+        mimeType: "audio/webm;codecs=opus",
+        sourceLanguage: "hi-IN",
+        targetLanguage: "ta-IN",
+      });
+      return { text: "வணக்கம்", sourceLanguage: "hi-IN" };
+    };
+    attachSignaling(io, { processAudio });
+    const alice = new FakeSocket("socket-a", {
+      id: 1,
+      user_id: "@alice",
+      name: "Alice",
+      default_language: "hi-IN",
+    });
+    const bob = new FakeSocket("socket-b", {
+      id: 2,
+      user_id: "@bob",
+      name: "Bob",
+      default_language: "ta-IN",
+    });
     io.connect(alice);
     io.connect(bob);
 
@@ -72,10 +91,10 @@ test("relays a validated transcript only to the active call peer", async () => {
     bob.trigger("call:accept", { callId }, (result) => { response = result; });
     assert.equal(response.success, true);
 
-    alice.trigger("speech:send", {
+    await alice.trigger("speech:audio", {
       callId,
-      text: "Hola, ¿cómo estás?",
-      language: "es-ES",
+      audio: Buffer.from("audio"),
+      mimeType: "audio/webm;codecs=opus",
     }, (result) => { response = result; });
 
     assert.deepEqual(io.events.find((event) => event.event === "speech:received"), {
@@ -83,26 +102,30 @@ test("relays a validated transcript only to the active call peer", async () => {
       event: "speech:received",
       payload: {
         callId,
-        text: "Hola, ¿cómo estás?",
-        language: "es-ES",
+        text: "வணக்கம்",
+        language: "ta-IN",
+        sourceLanguage: "hi-IN",
         from: "Alice",
       },
     });
-    assert.equal(response.success, true);
+    assert.deepEqual(response, { success: true, transcribed: true });
 
-    alice.trigger("speech:send", {
+    await alice.trigger("speech:audio", {
       callId,
-      text: "x".repeat(2001),
-      language: "es-ES",
+      audio: Buffer.alloc(900_001),
+      mimeType: "audio/webm",
     }, (result) => { response = result; });
     assert.equal(response.success, false);
-    alice.trigger("speech:send", {
+    await alice.trigger("speech:audio", {
       callId,
-      text: "Hello",
-      language: "Klingon",
+      audio: Buffer.from("audio"),
+      mimeType: "text/plain",
     }, (result) => { response = result; });
     assert.equal(response.success, false);
     assert.equal(io.events.filter((event) => event.event === "speech:received").length, 1);
+
+    alice.trigger("speech:language:update", { language: "es-ES" }, (result) => { response = result; });
+    assert.equal(response.success, false);
   } finally {
     pool.query = originalQuery;
   }

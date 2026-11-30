@@ -13,7 +13,7 @@ Install:
 - Node.js 20 or newer
 - npm
 - Docker with Docker Compose
-- a browser that supports WebRTC, microphone capture, and (optionally) the Web Speech `SpeechRecognition` API
+- a browser that supports WebRTC, microphone capture, and (optionally) `MediaRecorder`
 
 Check the installed tools:
 
@@ -91,9 +91,11 @@ Replace `JWT_SECRET` with a unique random value of at least 32 characters. Gener
 node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
 ```
 
+Set `SARVAM_API_KEY` in `server/.env` to a Sarvam API subscription key to enable call translation. Vaanee sends short audio clips to Saaras v4 and translates the transcript with Mayura; the key remains on the backend. Translation is opt-in during each call and supports Indian English plus Mayura's 10 supported Indian languages. Clips are not stored.
+
 The backend refuses to start if `DATABASE_URL`, `JWT_SECRET`, or `CLIENT_ORIGIN` is missing, or if `JWT_SECRET` is shorter than 32 characters.
 
-No AI API key is required. Each participant can choose a default speech language in their profile and optionally start browser speech recognition during a call. Browser support varies; the browser's own recognition service may handle audio under its privacy policy. Vaanee sends only recognized transcript text to the other caller and does not translate it.
+`SARVAM_API_KEY` is required for transcription and translation. Each participant can choose a supported language in their profile and optionally enable translation during a call. The browser records short audio clips; the backend securely calls Saaras v4 and Mayura and sends only the translated caption to the other caller. If the key is missing or Sarvam returns an error, the caller sees a processing error and the audio is not relayed as a caption.
 
 ## 3. Install dependencies
 
