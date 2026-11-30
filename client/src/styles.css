@@ -128,11 +128,14 @@ h1, h2, p { margin-top: 0; }
 .translation-toggle { border: 1px solid #cfe2dc; border-radius: 7px; padding: 8px 11px; color: #317b69; background: #eff8f4; font-size: 11px; font-weight: 700; }
 .translation-toggle:hover { background: #e4f2ec; }
 .translation-toggle.selected { border-color: #b7d7cc; color: #28775f; }
+.translation-send-icon { display: inline-block; margin-right: 5px; font-size: 13px; }
 .translation-privacy, .translation-status { margin: 10px 0 0; color: #829098; font-size: 10px; line-height: 1.5; }
 .translation-status { color: #43856e; font-weight: 600; }
 .translation-captions { display: grid; gap: 8px; margin-top: 11px; }
 .translation-captions p { margin: 0; color: #364d5b; font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
 .translation-captions p span { display: block; margin-bottom: 3px; color: #829098; font-size: 9px; font-weight: 700; letter-spacing: .5px; text-transform: uppercase; }
+.received-translation { margin: 12px 0 0; padding: 10px; border-radius: 8px; color: #304757; background: #eaf5f2; font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+.received-translation span { display: block; margin-bottom: 4px; color: #658078; font-size: 9px; font-weight: 700; letter-spacing: .5px; text-transform: uppercase; }
 .control-button { display: grid; justify-items: center; gap: 6px; min-width: 90px !important; border: 1px solid #dce5e8 !important; background: white; color: #576d78 !important; }
 .control-button span { font-size: 18px; }
 .control-button.muted { border-color: #eed3d0 !important; color: #b54d48 !important; background: #fff6f5; }
