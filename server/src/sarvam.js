@@ -88,7 +88,10 @@ async function translate(input, sourceLanguage, targetLanguage, apiKey, fetchImp
 
 async function readSarvamResponse(response, operation) {
   if (!response.ok) {
-    throw new Error(`${operation} request failed with status ${response.status}.`);
+    const detail = (await response.text()).trim().slice(0, 500);
+    throw new Error(
+      `${operation} request failed with status ${response.status}.${detail ? ` Provider response: ${detail}` : ""}`,
+    );
   }
   return response.json();
 }
