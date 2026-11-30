@@ -45,7 +45,7 @@ class FakeSocket {
   }
 }
 
-test("relays a validated translation only to the active call peer", async () => {
+test("relays a validated transcript only to the active call peer", async () => {
   const originalQuery = pool.query;
   pool.query = async (query, params) => {
     if (query.includes("WHERE user_id = $1")) {
@@ -72,31 +72,37 @@ test("relays a validated translation only to the active call peer", async () => 
     bob.trigger("call:accept", { callId }, (result) => { response = result; });
     assert.equal(response.success, true);
 
-    alice.trigger("translation:send", {
+    alice.trigger("speech:send", {
       callId,
       text: "Hola, ¿cómo estás?",
-      language: "Spanish",
+      language: "es-ES",
     }, (result) => { response = result; });
 
-    assert.deepEqual(io.events.find((event) => event.event === "translation:received"), {
+    assert.deepEqual(io.events.find((event) => event.event === "speech:received"), {
       socketId: "socket-b",
-      event: "translation:received",
+      event: "speech:received",
       payload: {
         callId,
         text: "Hola, ¿cómo estás?",
-        language: "Spanish",
+        language: "es-ES",
         from: "Alice",
       },
     });
     assert.equal(response.success, true);
 
-    alice.trigger("translation:send", {
+    alice.trigger("speech:send", {
       callId,
       text: "x".repeat(2001),
-      language: "Spanish",
+      language: "es-ES",
     }, (result) => { response = result; });
     assert.equal(response.success, false);
-    assert.equal(io.events.filter((event) => event.event === "translation:received").length, 1);
+    alice.trigger("speech:send", {
+      callId,
+      text: "Hello",
+      language: "Klingon",
+    }, (result) => { response = result; });
+    assert.equal(response.success, false);
+    assert.equal(io.events.filter((event) => event.event === "speech:received").length, 1);
   } finally {
     pool.query = originalQuery;
   }

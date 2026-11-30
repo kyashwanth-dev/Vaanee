@@ -13,7 +13,7 @@ Install:
 - Node.js 20 or newer
 - npm
 - Docker with Docker Compose
-- a browser that supports WebRTC and microphone capture
+- a browser that supports WebRTC, microphone capture, and (optionally) the Web Speech `SpeechRecognition` API
 
 Check the installed tools:
 
@@ -83,9 +83,6 @@ DATABASE_URL=postgres://vaanee:vaanee_dev_password@localhost:5432/vaanee
 JWT_SECRET=replace-with-a-random-secret-at-least-32-characters
 CLIENT_ORIGIN=http://localhost:5173
 NODE_ENV=development
-GEMINI_API_KEY=
-# Optional; defaults to gemini-3.8-live.
-GEMINI_LIVE_MODEL=gemini-3.8-live
 ```
 
 Replace `JWT_SECRET` with a unique random value of at least 32 characters. Generate one with Node.js:
@@ -96,7 +93,7 @@ node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
 
 The backend refuses to start if `DATABASE_URL`, `JWT_SECRET`, or `CLIENT_ORIGIN` is missing, or if `JWT_SECRET` is shorter than 32 characters.
 
-To enable optional live transcription and translation during calls, set `GEMINI_API_KEY` to a key for a Google Gemini API project. The server uses Gemini Live over a websocket and keeps the key server-side. The client offers English, Spanish, French, German, Hindi, Italian, Japanese, Korean, Portuguese, Russian, and Chinese as target languages. Usage availability, free-tier eligibility, quotas, and pricing depend on the Google AI project.
+No AI API key is required. Each participant can choose a default speech language in their profile and optionally start browser speech recognition during a call. Browser support varies; the browser's own recognition service may handle audio under its privacy policy. Vaanee sends only recognized transcript text to the other caller and does not translate it.
 
 ## 3. Install dependencies
 
