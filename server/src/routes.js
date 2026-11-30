@@ -8,6 +8,30 @@ import {
   verifyPassword,
 } from "./auth.js";
 
+export const SPEECH_LANGUAGES = [
+  "en-IN",
+  "hi-IN",
+  "ta-IN",
+  "te-IN",
+  "ml-IN",
+  "kn-IN",
+  "bn-IN",
+  "mr-IN",
+  "gu-IN",
+  "pa-IN",
+  "or-IN",
+  "en-US",
+  "es-ES",
+  "fr-FR",
+  "de-DE",
+  "it-IT",
+  "ja-JP",
+  "ko-KR",
+  "pt-BR",
+  "ru-RU",
+  "zh-CN",
+];
+
 export function createApiRouter({ isOnline }) {
   const router = Router();
 
@@ -29,7 +53,7 @@ export function createApiRouter({ isOnline }) {
       const result = await pool.query(
         `INSERT INTO users (user_id, name, password_hash)
          VALUES ($1, $2, $3)
-         RETURNING id, user_id, name`,
+         RETURNING id, user_id, name, default_language`,
         [normalizedId, name.trim(), passwordHash],
       );
       const user = result.rows[0];
@@ -49,7 +73,7 @@ export function createApiRouter({ isOnline }) {
         return res.status(400).json({ message: "Enter a valid userId and password." });
       }
       const result = await pool.query(
-        "SELECT id, user_id, name, password_hash FROM users WHERE user_id = $1",
+        "SELECT id, user_id, name, password_hash, default_language FROM users WHERE user_id = $1",
         [normalizeUserId(userId)],
       );
       const user = result.rows[0];
@@ -67,6 +91,22 @@ export function createApiRouter({ isOnline }) {
 
   router.get("/me", authenticate, (req, res) => {
     res.json({ user: publicUser(req.user, isOnline(req.user.user_id)) });
+  });
+
+  router.patch("/me", authenticate, async (req, res, next) => {
+    try {
+      const { defaultLanguage } = req.body ?? {};
+      if (!SPEECH_LANGUAGES.includes(defaultLanguage)) {
+        return res.status(400).json({ message: "Choose a supported speech language." });
+      }
+      const result = await pool.query(
+        "UPDATE users SET default_language = $1 WHERE id = $2 RETURNING id, user_id, name, default_language",
+        [defaultLanguage, req.user.id],
+      );
+      return res.json({ user: publicUser(result.rows[0], isOnline(req.user.user_id)) });
+    } catch (error) {
+      return next(error);
+    }
   });
 
   router.get("/users/search", authenticate, async (req, res, next) => {
@@ -158,7 +198,12 @@ export function createApiRouter({ isOnline }) {
 }
 
 function publicUser(user, online) {
-  return { userId: user.user_id, name: user.name, online };
+  return {
+    userId: user.user_id,
+    name: user.name,
+    online,
+    defaultLanguage: user.default_language ?? "en-IN",
+  };
 }
 
 function escapeLike(value) {
@@ -188,7 +233,7 @@ export function createAuthMiddleware(verifyToken) {
 
     try {
       const result = await pool.query(
-        "SELECT id, user_id, name FROM users WHERE id = $1",
+        "SELECT id, user_id, name, default_language FROM users WHERE id = $1",
         [claims.sub],
       );
       req.authenticatedUser = result.rows[0] ?? null;

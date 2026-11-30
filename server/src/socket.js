@@ -2,15 +2,11 @@ import { randomUUID } from "node:crypto";
 import { pool } from "./db.js";
 import { isValidUserId, normalizeUserId, verifyToken } from "./auth.js";
 import { createCallRegistry } from "./callRegistry.js";
-import {
-  createLiveTranslation,
-  SUPPORTED_TRANSLATION_LANGUAGES,
-} from "./liveTranslation.js";
+import { SPEECH_LANGUAGES } from "./routes.js";
 
 export function attachSignaling(io) {
   const userSockets = new Map();
   const calls = createCallRegistry();
-  const liveTranslations = new Map();
 
   const isOnline = (userId) => (userSockets.get(userId)?.size ?? 0) > 0;
   const socketsFor = (userId) => [...(userSockets.get(userId) ?? [])];
@@ -18,17 +14,6 @@ export function attachSignaling(io) {
     const peerSocketId = call.callerSocketId === socketId ? call.targetSocketId : call.callerSocketId;
     io.to(peerSocketId).emit("call:ended", { callId: call.id, reason });
   };
-  const stopTranslation = (socketId, callId) => {
-    const active = liveTranslations.get(socketId);
-    if (!active || active.callId !== callId) return;
-    liveTranslations.delete(socketId);
-    active.session.close();
-  };
-  const stopCallTranslations = (call) => {
-    stopTranslation(call.callerSocketId, call.id);
-    stopTranslation(call.targetSocketId, call.id);
-  };
-
   io.use(async (socket, next) => {
     let claims;
     try {
@@ -38,7 +23,7 @@ export function attachSignaling(io) {
     }
     try {
       const result = await pool.query(
-        "SELECT id, user_id, name FROM users WHERE id = $1",
+        "SELECT id, user_id, name, default_language FROM users WHERE id = $1",
         [claims.sub],
       );
       if (!result.rowCount) return next(new Error("unauthorized"));
@@ -134,93 +119,25 @@ export function attachSignaling(io) {
     socket.on("call:end", (payload) => {
       const call = calls.end(payload?.callId, socket.id);
       if (call) {
-        stopCallTranslations(call);
         notifyCallEnd(call, socket.id, "hangup");
       }
     });
 
-    socket.on("translation:start", (payload, acknowledge = () => {}) => {
-      const { callId, targetLanguage } = payload ?? {};
-      if (typeof callId !== "string" || !calls.peerFor(callId, socket.id)) {
-        return acknowledge({ success: false, message: "Live translation is only available during an active call." });
-      }
-      if (!SUPPORTED_TRANSLATION_LANGUAGES.includes(targetLanguage)) {
-        return acknowledge({ success: false, message: "Choose a supported translation language." });
-      }
-      if (!process.env.GEMINI_API_KEY) {
-        return acknowledge({ success: false, message: "Gemini Live is not configured on the server." });
-      }
-
-      const previousSession = liveTranslations.get(socket.id);
-      if (previousSession) stopTranslation(socket.id, previousSession.callId);
-      let session;
-      try {
-        session = createLiveTranslation({
-          apiKey: process.env.GEMINI_API_KEY,
-          model: process.env.GEMINI_LIVE_MODEL || "gemini-3.8-live",
-          targetLanguage,
-          onUpdate: (update) => {
-            if (liveTranslations.get(socket.id)?.session === session) {
-              socket.emit("translation:update", { callId, ...update });
-            }
-          },
-        });
-        liveTranslations.set(socket.id, {
-          callId,
-          session,
-          audioWindowStartedAt: Date.now(),
-          audioWindowCount: 0,
-        });
-        return acknowledge({ success: true });
-      } catch (error) {
-        console.error("Could not start Gemini Live translation:", error);
-        return acknowledge({ success: false, message: "Could not start Gemini Live translation." });
-      }
-    });
-
-    socket.on("translation:audio", (payload) => {
-      const active = liveTranslations.get(socket.id);
-      const data = payload?.data;
-      if (
-        !active
-        || active.callId !== payload?.callId
-        || !calls.peerFor(active.callId, socket.id)
-        || typeof data !== "string"
-        || data.length > 12_000
-        || data.length % 4 !== 0
-        || !/^[A-Za-z0-9+/]+={0,2}$/.test(data)
-      ) {
-        return;
-      }
-      const now = Date.now();
-      if (now - active.audioWindowStartedAt >= 1000) {
-        active.audioWindowStartedAt = now;
-        active.audioWindowCount = 0;
-      }
-      if (active.audioWindowCount >= 30) return;
-      active.audioWindowCount += 1;
-      active.session.sendAudio(data);
-    });
-
-    socket.on("translation:stop", (payload) => {
-      if (typeof payload?.callId === "string") stopTranslation(socket.id, payload.callId);
-    });
-
-    socket.on("translation:send", (payload, acknowledge = () => {}) => {
+    socket.on("speech:send", (payload, acknowledge = () => {}) => {
       const { callId, text, language } = payload ?? {};
       const peerSocketId = calls.peerFor(callId, socket.id);
       if (!peerSocketId) {
-        return acknowledge({ success: false, message: "Translation can only be sent during an active call." });
+        return acknowledge({ success: false, message: "Speech can only be sent during an active call." });
       }
       if (
         typeof text !== "string"
         || !text.trim()
         || text.length > 2000
-        || !SUPPORTED_TRANSLATION_LANGUAGES.includes(language)
+        || !SPEECH_LANGUAGES.includes(language)
       ) {
-        return acknowledge({ success: false, message: "The translation is invalid or too long to send." });
+        return acknowledge({ success: false, message: "The transcript is invalid or too long to send." });
       }
-      io.to(peerSocketId).emit("translation:received", {
+      io.to(peerSocketId).emit("speech:received", {
         callId,
         text: text.trim(),
         language,
@@ -231,11 +148,8 @@ export function attachSignaling(io) {
 
     socket.on("disconnect", () => {
       for (const call of calls.endForSocket(socket.id)) {
-        stopCallTranslations(call);
         notifyCallEnd(call, socket.id, "disconnected");
       }
-      const activeTranslation = liveTranslations.get(socket.id);
-      if (activeTranslation) stopTranslation(socket.id, activeTranslation.callId);
       const activeSockets = userSockets.get(user.user_id);
       activeSockets?.delete(socket.id);
       if (activeSockets?.size === 0) {

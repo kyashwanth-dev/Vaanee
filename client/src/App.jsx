@@ -3,46 +3,36 @@ import { io } from "socket.io-client";
 import { API_URL, api } from "./api.js";
 
 const EMPTY_USER = { userId: "", name: "", online: false };
-const TRANSLATION_LANGUAGES = [
-  "English",
-  "Spanish",
-  "French",
-  "German",
-  "Hindi",
-  "Italian",
-  "Japanese",
-  "Korean",
-  "Portuguese",
-  "Russian",
-  "Chinese",
+const SPEECH_LANGUAGES = [
+  { code: "en-IN", name: "English (India)" },
+  { code: "hi-IN", name: "Hindi" },
+  { code: "ta-IN", name: "Tamil" },
+  { code: "te-IN", name: "Telugu" },
+  { code: "ml-IN", name: "Malayalam" },
+  { code: "kn-IN", name: "Kannada" },
+  { code: "bn-IN", name: "Bengali" },
+  { code: "mr-IN", name: "Marathi" },
+  { code: "gu-IN", name: "Gujarati" },
+  { code: "pa-IN", name: "Punjabi" },
+  { code: "or-IN", name: "Odia" },
+  { code: "en-US", name: "English (US)" },
+  { code: "es-ES", name: "Spanish" },
+  { code: "fr-FR", name: "French" },
+  { code: "de-DE", name: "German" },
+  { code: "it-IT", name: "Italian" },
+  { code: "ja-JP", name: "Japanese" },
+  { code: "ko-KR", name: "Korean" },
+  { code: "pt-BR", name: "Portuguese" },
+  { code: "ru-RU", name: "Russian" },
+  { code: "zh-CN", name: "Chinese" },
 ];
 
 function getErrorMessage(error) {
   return error instanceof Error ? error.message : "Something went wrong.";
 }
 
-function encodePcm16Base64(input, sampleRate) {
-  const ratio = sampleRate / 16000;
-  const sampleCount = Math.floor(input.length / ratio);
-  const pcm = new Int16Array(sampleCount);
-
-  for (let index = 0; index < sampleCount; index += 1) {
-    const start = Math.floor(index * ratio);
-    const end = Math.min(input.length, Math.max(start + 1, Math.floor((index + 1) * ratio)));
-    let sum = 0;
-    for (let sourceIndex = start; sourceIndex < end; sourceIndex += 1) {
-      sum += input[sourceIndex];
-    }
-    const sample = Math.max(-1, Math.min(1, sum / (end - start)));
-    pcm[index] = sample < 0 ? sample * 0x8000 : sample * 0x7fff;
-  }
-
-  const bytes = new Uint8Array(pcm.buffer);
-  let binary = "";
-  for (let offset = 0; offset < bytes.length; offset += 0x8000) {
-    binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
-  }
-  return btoa(binary);
+function languageName(code) {
+  return SPEECH_LANGUAGES.find((language) => language.code === code)?.name ?? code;
 }
 
 export default function App() {
@@ -84,6 +74,7 @@ export default function App() {
     <CallApp
       token={token}
       user={user}
+      onUserUpdate={setUser}
       onSignOut={signOut}
     />
   );
@@ -167,7 +158,7 @@ function AuthScreen({ error, loading, onSubmit }) {
   );
 }
 
-function CallApp({ token, user, onSignOut }) {
+function CallApp({ token, user, onSignOut, onUserUpdate }) {
   const [contacts, setContacts] = useState([]);
   const [results, setResults] = useState([]);
   const [search, setSearch] = useState("");
@@ -177,6 +168,7 @@ function CallApp({ token, user, onSignOut }) {
   const [activeCall, setActiveCall] = useState(null);
   const [callError, setCallError] = useState("");
   const [notice, setNotice] = useState("");
+  const [savingLanguage, setSavingLanguage] = useState(false);
   const [muted, setMuted] = useState(false);
   const [remoteStream, setRemoteStream] = useState(null);
   const [localStream, setLocalStream] = useState(null);
@@ -397,6 +389,24 @@ function CallApp({ token, user, onSignOut }) {
     }
   }
 
+  async function saveDefaultLanguage(defaultLanguage) {
+    setSavingLanguage(true);
+    setNotice("");
+    try {
+      const data = await api("/me", {
+        token,
+        method: "PATCH",
+        body: JSON.stringify({ defaultLanguage }),
+      });
+      onUserUpdate(data.user);
+      setNotice("Default speech language saved.");
+    } catch (error) {
+      setNotice(getErrorMessage(error));
+    } finally {
+      setSavingLanguage(false);
+    }
+  }
+
   function startCall(person) {
     setCallError("");
     socketRef.current?.emit("call:start", { userId: person.userId }, (response) => {
@@ -482,7 +492,19 @@ function CallApp({ token, user, onSignOut }) {
             <h1>Good to see you, {user.name.split(" ")[0]}</h1>
             <p className="muted">Find someone and start a private audio call.</p>
           </div>
-          <div className="user-tag">{user.userId}</div>
+          <div className="dashboard-preferences">
+            <div className="user-tag">{user.userId}</div>
+            <label className="language-preference">
+              Default speech language
+              <select
+                disabled={savingLanguage}
+                onChange={(event) => void saveDefaultLanguage(event.target.value)}
+                value={user.defaultLanguage ?? "en-IN"}
+              >
+                {SPEECH_LANGUAGES.map(({ code, name }) => <option key={code} value={code}>{name}</option>)}
+              </select>
+            </label>
+          </div>
         </div>
 
         <form className="search-bar" onSubmit={searchUsers}>
@@ -553,10 +575,10 @@ function CallApp({ token, user, onSignOut }) {
       {activeCall && (
         <CallPanel
           call={activeCall}
+          defaultLanguage={user.defaultLanguage ?? "en-IN"}
           muted={muted}
           onEnd={endCall}
           onToggleMute={toggleMute}
-          localStream={localStream}
           remoteStream={remoteStream}
           socket={socketRef.current}
         />
@@ -594,164 +616,126 @@ function PeopleList({ people, empty, onAdd, onCall, onRemove, showAdd = false, s
   );
 }
 
-function CallPanel({ call, localStream, muted, onEnd, onToggleMute, remoteStream, socket }) {
+function CallPanel({ call, defaultLanguage, muted, onEnd, onToggleMute, remoteStream, socket }) {
   const audioRef = useRef(null);
   const [audioRoutes, setAudioRoutes] = useState(null);
   const [audioRoute, setAudioRoute] = useState("earpiece");
   const [audioRouteError, setAudioRouteError] = useState("");
-  const [translationEnabled, setTranslationEnabled] = useState(false);
-  const [targetLanguage, setTargetLanguage] = useState("English");
-  const [translationStatus, setTranslationStatus] = useState("off");
-  const [translationError, setTranslationError] = useState("");
+  const [speechEnabled, setSpeechEnabled] = useState(false);
+  const [speechStatus, setSpeechStatus] = useState("off");
+  const [speechError, setSpeechError] = useState("");
   const [deliveryStatus, setDeliveryStatus] = useState("");
-  const [receivedTranslation, setReceivedTranslation] = useState(null);
-  const completedTranscriptRef = useRef("");
-  const completedTranslationRef = useRef("");
+  const [receivedTranscript, setReceivedTranscript] = useState(null);
   const [transcript, setTranscript] = useState("");
-  const [transcriptFinal, setTranscriptFinal] = useState(false);
-  const [translation, setTranslation] = useState("");
-  const [translationFinal, setTranslationFinal] = useState(false);
 
   useEffect(() => {
     if (audioRef.current) audioRef.current.srcObject = remoteStream;
   }, [remoteStream]);
 
   useEffect(() => {
-    const handleReceivedTranslation = (event) => {
-      if (event.callId === call.callId) setReceivedTranslation(event);
+    const handleReceivedTranscript = (event) => {
+      if (event.callId === call.callId) setReceivedTranscript(event);
     };
-    socket?.on("translation:received", handleReceivedTranslation);
-    return () => socket?.off("translation:received", handleReceivedTranslation);
+    socket?.on("speech:received", handleReceivedTranscript);
+    return () => socket?.off("speech:received", handleReceivedTranscript);
   }, [call.callId, socket]);
 
   useEffect(() => {
-    if (muted && translationEnabled) {
-      setTranslationEnabled(false);
-      setDeliveryStatus("Listening stopped because your microphone was muted.");
+    if (muted && speechEnabled) {
+      setSpeechEnabled(false);
+      setDeliveryStatus("Speech recognition stopped because your microphone was muted.");
     }
-  }, [muted, translationEnabled]);
+  }, [muted, speechEnabled]);
 
   useEffect(() => {
-    if (!translationEnabled) {
-      setTranslationStatus("off");
-      setTranslationError("");
+    if (!speechEnabled) {
+      setSpeechStatus("off");
       return undefined;
     }
-    if (!remoteStream || !localStream) {
-      setTranslationStatus("waiting");
-      return undefined;
-    }
-    if (!socket?.connected) {
-      setTranslationStatus("error");
-      setTranslationError("The signaling connection is unavailable.");
+    const SpeechRecognition = window.SpeechRecognition ?? window.webkitSpeechRecognition;
+    if (!SpeechRecognition) {
+      setSpeechEnabled(false);
+      setSpeechError("Speech recognition is not supported by this browser.");
       return undefined;
     }
 
-    let cancelled = false;
-    let audioContext;
-    let source;
-    let processor;
-    let silentGain;
-    let captureStarted = false;
-    setTranslationStatus("connecting");
-    setTranslationError("");
-    completedTranscriptRef.current = "";
-    completedTranslationRef.current = "";
+    let active = true;
+    let restartTimer;
+    let recognitionStarted = false;
     setTranscript("");
-    setTranscriptFinal(false);
-    setTranslation("");
-    setTranslationFinal(false);
-
-    async function startCapture() {
-      if (captureStarted || cancelled) return;
-      captureStarted = true;
-      try {
-        audioContext = new AudioContext({ latencyHint: "interactive" });
-        await audioContext.resume();
-        if (cancelled) return;
-
-        source = audioContext.createMediaStreamSource(localStream);
-        processor = audioContext.createScriptProcessor(2048, 1, 1);
-        silentGain = audioContext.createGain();
-        silentGain.gain.value = 0;
-        processor.onaudioprocess = (event) => {
-          if (cancelled || !socket.connected) return;
-          const data = encodePcm16Base64(event.inputBuffer.getChannelData(0), audioContext.sampleRate);
-          socket.emit("translation:audio", { callId: call.callId, data });
-        };
-        source.connect(processor);
-        processor.connect(silentGain);
-        silentGain.connect(audioContext.destination);
-        setTranslationStatus("listening");
-      } catch (error) {
-        setTranslationStatus("error");
-        setTranslationError(`Could not capture call audio: ${getErrorMessage(error)}`);
+    setSpeechError("");
+    setSpeechStatus("starting");
+    const recognition = new SpeechRecognition();
+    recognition.lang = defaultLanguage;
+    recognition.continuous = true;
+    recognition.interimResults = true;
+    recognition.maxAlternatives = 1;
+    recognition.onstart = () => {
+      recognitionStarted = true;
+      setSpeechStatus("listening");
+    };
+    recognition.onresult = (event) => {
+      let finalText = "";
+      let interimText = "";
+      for (let index = event.resultIndex; index < event.results.length; index += 1) {
+        const result = event.results[index];
+        const text = result[0]?.transcript?.trim();
+        if (!text) continue;
+        if (result.isFinal) finalText = [finalText, text].filter(Boolean).join(" ");
+        else interimText = [interimText, text].filter(Boolean).join(" ");
       }
+      if (interimText) setTranscript(interimText);
+      if (!finalText || !active) return;
+      setTranscript(finalText);
+      if (!socket?.connected) {
+        setDeliveryStatus("Transcript was not sent because the signaling connection is unavailable.");
+        return;
+      }
+      socket.emit("speech:send", {
+        callId: call.callId,
+        text: finalText,
+        language: defaultLanguage,
+      }, (response) => {
+        setDeliveryStatus(response?.success ? "Transcript sent." : response?.message ?? "Could not send transcript.");
+      });
+    };
+    recognition.onerror = (event) => {
+      if (!active || event.error === "no-speech" || event.error === "aborted") return;
+      setSpeechError(`Speech recognition failed: ${event.error}.`);
+      setSpeechEnabled(false);
+    };
+    recognition.onend = () => {
+      recognitionStarted = false;
+      if (!active) return;
+      restartTimer = window.setTimeout(() => {
+        if (!active) return;
+        try {
+          recognition.start();
+          recognitionStarted = true;
+        } catch (error) {
+          setSpeechError(`Could not restart speech recognition: ${getErrorMessage(error)}`);
+          setSpeechEnabled(false);
+        }
+      }, 250);
+    };
+    try {
+      recognition.start();
+      recognitionStarted = true;
+    } catch (error) {
+      setSpeechError(`Could not start speech recognition: ${getErrorMessage(error)}`);
+      setSpeechEnabled(false);
     }
-
-    function handleTranslationUpdate(event) {
-      if (event.callId !== call.callId) return;
-      if (event.type === "status" && event.status === "ready") {
-        setTranslationStatus("connecting");
-        void startCapture();
-      } else if (event.type === "status" && event.status === "closed") {
-        setTranslationStatus("off");
-      } else if (event.type === "error") {
-        setTranslationStatus("error");
-        setTranslationError(event.message);
-      } else if (event.type === "transcript") {
-        if (event.isFinal) {
-          completedTranscriptRef.current = [completedTranscriptRef.current, event.text]
-            .filter(Boolean)
-            .join(" ");
-          setTranscript(completedTranscriptRef.current);
-        } else {
-          setTranscript([completedTranscriptRef.current, event.text].filter(Boolean).join(" "));
-        }
-        setTranscriptFinal(event.isFinal);
-        if (!event.isFinal) {
-          setTranslation(completedTranslationRef.current);
-          setTranslationFinal(false);
-        }
-      } else if (event.type === "translation") {
-        if (event.isFinal) {
-          completedTranslationRef.current = [completedTranslationRef.current, event.text]
-            .filter(Boolean)
-            .join(" ");
-          setTranslation(completedTranslationRef.current);
-        } else {
-          setTranslation([completedTranslationRef.current, event.text].filter(Boolean).join(" "));
-        }
-        setTranslationFinal(event.isFinal);
-      }
-    }
-
-    socket.on("translation:update", handleTranslationUpdate);
-    socket.emit("translation:start", {
-      callId: call.callId,
-      targetLanguage,
-    }, (response) => {
-      if (!response?.success) {
-        setTranslationStatus("error");
-        setTranslationError(response?.message ?? "Could not start live translation.");
-      }
-    });
 
     return () => {
-      cancelled = true;
-      socket.off("translation:update", handleTranslationUpdate);
-      socket.emit("translation:stop", { callId: call.callId });
-      if (processor) {
-        processor.onaudioprocess = null;
-        processor.disconnect();
-      }
-      source?.disconnect();
-      silentGain?.disconnect();
-      if (audioContext && audioContext.state !== "closed") {
-        void audioContext.close().catch((error) => console.warn("Could not close translation audio context:", error));
-      }
+      active = false;
+      window.clearTimeout(restartTimer);
+      recognition.onstart = null;
+      recognition.onerror = null;
+      recognition.onresult = null;
+      recognition.onend = null;
+      if (recognitionStarted) recognition.stop();
     };
-  }, [call.callId, localStream, remoteStream, socket, targetLanguage, translationEnabled]);
+  }, [call.callId, defaultLanguage, socket, speechEnabled]);
 
   useEffect(() => {
     let cancelled = false;
@@ -816,31 +800,10 @@ function CallPanel({ call, localStream, muted, onEnd, onToggleMute, remoteStream
     }
   }
 
-  function toggleTranslation() {
-    if (!translationEnabled) {
-      setDeliveryStatus("");
-      setTranslationEnabled(true);
-      return;
-    }
-
-    setTranslationEnabled(false);
-    const text = translation.trim();
-    if (!text) {
-      setDeliveryStatus("No translated speech is ready to send.");
-      return;
-    }
-
-    socket.emit("translation:send", {
-      callId: call.callId,
-      text,
-      language: targetLanguage,
-    }, (response) => {
-      if (!response?.success) {
-        setDeliveryStatus(response?.message ?? "Could not send the translation.");
-        return;
-      }
-      setDeliveryStatus("Translation sent.");
-    });
+  function toggleSpeechRecognition() {
+    setDeliveryStatus("");
+    setSpeechError("");
+    setSpeechEnabled((enabled) => !enabled);
   }
 
   const statusText = call.status === "ringing"
@@ -858,58 +821,41 @@ function CallPanel({ call, localStream, muted, onEnd, onToggleMute, remoteStream
         <h2>{call.name}</h2>
         <p className="muted">{call.userId}</p>
         <p className="call-status"><span className="status-dot online" />{statusText}</p>
-        <section className="translation-panel" aria-label="Speech translation">
-          <div className="translation-controls">
-            <label htmlFor="translation-language">Translate your speech into</label>
-            <select
-              id="translation-language"
-              disabled={translationEnabled}
-              onChange={(event) => setTargetLanguage(event.target.value)}
-              value={targetLanguage}
-            >
-              {TRANSLATION_LANGUAGES.map((language) => <option key={language}>{language}</option>)}
-            </select>
+        <section className="speech-panel" aria-label="Speech transcription">
+          <div className="speech-controls">
+            <span className="speech-language">{languageName(defaultLanguage)}</span>
             <button
-              aria-pressed={translationEnabled}
-              className={translationEnabled ? "translation-toggle selected" : "translation-toggle"}
-              disabled={muted}
-              onClick={toggleTranslation}
+              aria-pressed={speechEnabled}
+              className={speechEnabled ? "speech-toggle selected" : "speech-toggle"}
+              disabled={muted || !remoteStream}
+              onClick={toggleSpeechRecognition}
               type="button"
             >
-              <span aria-hidden="true" className="translation-send-icon">➤</span>
-              {translationEnabled ? "Stop & send" : "Start listening"}
+              {speechEnabled ? "Stop transcription" : "Transcribe my speech"}
             </button>
           </div>
-          <p className="translation-privacy">
-            When you start listening, your microphone audio is translated by Gemini Live. Stop to send the translation to the other caller.
+          <p className="speech-privacy">
+            Your browser's speech service may process microphone audio. Vaanee relays finalized text only to the other caller; no translation is performed.
           </p>
-          {(translationEnabled || transcript || translation) && (
-            <div className="translation-captions" aria-live="polite">
-              <p>
-                <span>Transcript · {transcriptFinal ? "Final" : "Interim"}</span>
-                {transcript || (translationStatus === "listening" ? "Listening for speech…" : "Waiting for audio…")}
-              </p>
-              <p>
-                <span>Translation · {translationFinal ? "Final" : "Interim"}</span>
-                {translation || "Translation will appear here…"}
-              </p>
+          {(speechEnabled || transcript) && (
+            <div className="speech-captions" aria-live="polite">
+              <span>Your speech</span>
+              <p>{transcript || (speechStatus === "listening" ? "Listening…" : "Waiting for speech…")}</p>
             </div>
           )}
-          {translationEnabled && translationStatus !== "error" && (
-            <p className="translation-status" role="status">
-              {translationStatus === "waiting" ? "Waiting for call audio" :
-                translationStatus === "connecting" ? "Connecting to Gemini Live…" :
-                  translationStatus === "listening" ? "Listening to your speech" : "Starting translation…"}
+          {speechEnabled && (
+            <p className="speech-status" role="status">
+              {speechStatus === "listening" ? "Listening to your speech" : "Starting speech recognition…"}
             </p>
           )}
-          {deliveryStatus && <p className="translation-status" role="status">{deliveryStatus}</p>}
-          {receivedTranslation && (
-            <p className="received-translation" aria-live="polite">
-              <span>Translation from {receivedTranslation.from} · {receivedTranslation.language}</span>
-              {receivedTranslation.text}
+          {deliveryStatus && <p className="speech-status" role="status">{deliveryStatus}</p>}
+          {receivedTranscript && (
+            <p className="received-transcript" aria-live="polite">
+              <span>Speech from {receivedTranscript.from} · {languageName(receivedTranscript.language)}</span>
+              {receivedTranscript.text}
             </p>
           )}
-          {translationError && <p className="audio-route-error" role="alert">{translationError}</p>}
+          {speechError && <p className="audio-route-error" role="alert">{speechError}</p>}
         </section>
         <div className="call-actions">
           <button
@@ -929,11 +875,7 @@ function CallPanel({ call, localStream, muted, onEnd, onToggleMute, remoteStream
           <button className="hangup-button" onClick={onEnd} type="button"><span aria-hidden="true">☎</span> End call</button>
         </div>
         {audioRouteError && <p className="audio-route-error" role="status">{audioRouteError}</p>}
-        <p className="call-footnote">
-          {translationEnabled
-            ? "Your microphone audio is sent directly to the other person and to Gemini for translation."
-            : "Your microphone audio is sent directly to the other person."}
-        </p>
+        <p className="call-footnote">Your microphone audio is sent directly to the other person.</p>
       </section>
     </div>
   );
