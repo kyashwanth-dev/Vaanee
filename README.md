@@ -120,10 +120,10 @@ sequenceDiagram
   else Target online
     Server-->>Caller: ack {success:true, callId}
     Server-->>Callee: call:incoming {from, callerName, callId}
-    Callee->>Callee: Request microphone; create RTCPeerConnection
+    Callee->>Callee: Request microphone and create RTCPeerConnection
     Callee->>Server: call:accept {callId}
     Server-->>Caller: call:accepted
-    Caller->>Caller: Request microphone; create RTCPeerConnection
+    Caller->>Caller: Request microphone and  create RTCPeerConnection
     Caller->>Caller: createOffer and setLocalDescription
     Caller->>Server: call:offer {callId, SDP}
     Server-->>Callee: call:offer {callId, SDP}
