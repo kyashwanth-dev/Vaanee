@@ -201,7 +201,7 @@ export function attachSignaling(io, { processAudio = createSarvamService() } = {
         return acknowledge({ success: true, transcribed: Boolean(result?.text) });
       } catch (error) {
         console.error("Sarvam speech processing failed:", error);
-        return acknowledge({ success: false, message: "Could not transcribe or translate this clip. Try again." });
+        return acknowledge({ success: false, message: speechProcessingErrorMessage(error) });
       } finally {
         processingSockets.delete(socket.id);
       }
@@ -230,4 +230,18 @@ export function attachSignaling(io, { processAudio = createSarvamService() } = {
   });
 
   return { isOnline };
+}
+
+export function speechProcessingErrorMessage(error) {
+  const message = error instanceof Error ? error.message : "";
+  if (message === "SARVAM_API_KEY is not configured.") {
+    return "Sarvam is not configured on the server. Set SARVAM_API_KEY in server/.env.";
+  }
+  if (/request failed with status (401|403)\./.test(message)) {
+    return "Sarvam rejected the API key. Check SARVAM_API_KEY and your Sarvam subscription.";
+  }
+  if (/request failed with status 429\./.test(message)) {
+    return "Sarvam is rate-limiting requests. Please wait and try again.";
+  }
+  return "Could not transcribe or translate this clip. Try again.";
 }

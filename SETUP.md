@@ -95,7 +95,7 @@ Set `SARVAM_API_KEY` in `server/.env` to a Sarvam API subscription key to enable
 
 The backend refuses to start if `DATABASE_URL`, `JWT_SECRET`, or `CLIENT_ORIGIN` is missing, or if `JWT_SECRET` is shorter than 32 characters.
 
-`SARVAM_API_KEY` is required for transcription and translation. Each participant can choose a supported language in their profile and optionally enable translation during a call. The browser records short audio clips; the backend securely calls Saaras v4 and Mayura and sends only the translated caption to the other caller. If the key is missing or Sarvam returns an error, the caller sees a processing error and the audio is not relayed as a caption.
+`SARVAM_API_KEY` is required for transcription and translation. Each participant can choose a supported language in their profile and optionally enable translation during a call. The browser records short audio clips; the backend securely calls Saaras v4 and Mayura and sends only the translated caption to the other caller. If the key is missing, the caller is told to configure it; if Sarvam rejects the key or rate-limits a request, the caller sees a specific error. Other processing failures show a generic retry message, and the audio is not relayed as a caption.
 
 ## 3. Install dependencies
 

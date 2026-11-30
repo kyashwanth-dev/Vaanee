@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { pool } from "./db.js";
-import { attachSignaling } from "./socket.js";
+import { attachSignaling, speechProcessingErrorMessage } from "./socket.js";
 
 class FakeIo {
   handlers = new Map();
@@ -44,6 +44,25 @@ class FakeSocket {
     return this.handlers.get(event)?.(payload, acknowledge);
   }
 }
+
+test("explains Sarvam configuration and provider failures", () => {
+  assert.equal(
+    speechProcessingErrorMessage(new Error("SARVAM_API_KEY is not configured.")),
+    "Sarvam is not configured on the server. Set SARVAM_API_KEY in server/.env.",
+  );
+  assert.equal(
+    speechProcessingErrorMessage(new Error("Transcription request failed with status 403.")),
+    "Sarvam rejected the API key. Check SARVAM_API_KEY and your Sarvam subscription.",
+  );
+  assert.equal(
+    speechProcessingErrorMessage(new Error("Translation request failed with status 429.")),
+    "Sarvam is rate-limiting requests. Please wait and try again.",
+  );
+  assert.equal(
+    speechProcessingErrorMessage(new Error("Unexpected provider failure.")),
+    "Could not transcribe or translate this clip. Try again.",
+  );
+});
 
 test("transcribes and translates audio only for the active call peer", async () => {
   const originalQuery = pool.query;

@@ -95,3 +95,22 @@ test("returns no result for silence and surfaces provider failures", async () =>
     targetLanguage: "en-IN",
   }), /Transcription request failed with status 403/);
 });
+
+test("requires a Sarvam API key before making provider requests", async () => {
+  let requestCount = 0;
+  const processAudio = createSarvamService({
+    apiKey: "",
+    fetchImpl: async () => {
+      requestCount += 1;
+      return jsonResponse({});
+    },
+  });
+
+  await assert.rejects(() => processAudio({
+    audio: Buffer.from("audio"),
+    mimeType: "audio/webm",
+    sourceLanguage: "hi-IN",
+    targetLanguage: "en-IN",
+  }), /SARVAM_API_KEY is not configured/);
+  assert.equal(requestCount, 0);
+});
