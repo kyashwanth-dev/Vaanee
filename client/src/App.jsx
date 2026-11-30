@@ -5,17 +5,17 @@ import { convertToSarvamWav } from "./audio.js";
 
 const EMPTY_USER = { userId: "", name: "", online: false };
 const SPEECH_LANGUAGES = [
-  { code: "en-IN", name: "English (India)" },
-  { code: "hi-IN", name: "Hindi" },
-  { code: "ta-IN", name: "Tamil" },
-  { code: "te-IN", name: "Telugu" },
-  { code: "ml-IN", name: "Malayalam" },
-  { code: "kn-IN", name: "Kannada" },
-  { code: "bn-IN", name: "Bengali" },
-  { code: "mr-IN", name: "Marathi" },
-  { code: "gu-IN", name: "Gujarati" },
-  { code: "pa-IN", name: "Punjabi" },
-  { code: "od-IN", name: "Odia" },
+  { code: "en-IN", name: "English (India)", nativeName: "English" },
+  { code: "hi-IN", name: "Hindi", nativeName: "हिन्दी" },
+  { code: "ta-IN", name: "Tamil", nativeName: "தமிழ்" },
+  { code: "te-IN", name: "Telugu", nativeName: "తెలుగు" },
+  { code: "ml-IN", name: "Malayalam", nativeName: "മലയാളം" },
+  { code: "kn-IN", name: "Kannada", nativeName: "ಕನ್ನಡ" },
+  { code: "bn-IN", name: "Bengali", nativeName: "বাংলা" },
+  { code: "mr-IN", name: "Marathi", nativeName: "मराठी" },
+  { code: "gu-IN", name: "Gujarati", nativeName: "ગુજરાતી" },
+  { code: "pa-IN", name: "Punjabi", nativeName: "ਪੰਜਾਬੀ" },
+  { code: "od-IN", name: "Odia", nativeName: "ଓଡ଼ିଆ" },
 ];
 
 function getErrorMessage(error) {
@@ -83,13 +83,27 @@ function AuthScreen({ error, loading, onSubmit }) {
 
   return (
     <main className="auth-page">
-      <section className="auth-card">
-        <BrandMark />
-        <p className="eyebrow">PRIVATE AUDIO CALLS</p>
-        <h1>{registering ? "Create your account" : "Welcome back"}</h1>
-        <p className="muted">Talk face to face, wherever you are.</p>
-        <form className="auth-form" onSubmit={submit}>
-          {registering && (
+      <div className="auth-layout">
+        <section aria-labelledby="auth-story-title" className="auth-story">
+          <BrandMark />
+          <div className="auth-story-copy">
+            <p className="eyebrow">A LITTLE CLOSER, IN EVERY LANGUAGE</p>
+            <h1 id="auth-story-title">Every call,<br /><span>in your language.</span></h1>
+            <p>Talk naturally with family, friends, customers and colleagues. Vaanee brings people closer with private audio calls and optional translated captions.</p>
+          </div>
+          <div className="language-cloud" aria-label="Available speech languages">
+            {SPEECH_LANGUAGES.map(({ code, nativeName }) => (
+              <span className="language-chip" key={code}>{nativeName}</span>
+            ))}
+          </div>
+          <p className="auth-story-note"><span aria-hidden="true">✳</span> Made for the way India speaks. Start with a voice call; turn on translated captions only when you need them.</p>
+        </section>
+        <section aria-labelledby="auth-title" className="auth-card">
+          <p className="eyebrow">{registering ? "CREATE YOUR VAANEE ACCOUNT" : "YOUR PEOPLE ARE A CALL AWAY"}</p>
+          <h2 id="auth-title">{registering ? "Join the conversation" : "Welcome back"}</h2>
+          <p className="muted">{registering ? "Set up your account and choose your language to get started." : "Sign in to connect with your people, in the language that feels like you."}</p>
+          <form className="auth-form" onSubmit={submit}>
+            {registering && (
             <label>
               Your name
               <input
@@ -101,50 +115,51 @@ function AuthScreen({ error, loading, onSubmit }) {
                 value={form.name}
               />
             </label>
-          )}
-          <label>
-            User ID
-            <input
-              autoCapitalize="none"
-              autoComplete="username"
-              onChange={(event) => setForm({ ...form, userId: event.target.value })}
-              placeholder="@yourname"
-              required
-              value={form.userId}
-            />
-            {registering && <span className="field-hint">Start with @. Letters, numbers, and _ are allowed.</span>}
-          </label>
-          <label>
-            Password
-            <input
-              autoComplete={registering ? "new-password" : "current-password"}
-              minLength={registering ? 10 : undefined}
-              onChange={(event) => setForm({ ...form, password: event.target.value })}
-              placeholder="At least 10 characters"
-              required
-              type="password"
-              value={form.password}
-            />
-          </label>
-          {error && <p className="form-error" role="alert">{error}</p>}
-          <button className="primary-button wide-button" disabled={loading} type="submit">
-            {loading ? "Please wait…" : registering ? "Create account" : "Sign in"}
-          </button>
-        </form>
-        <p className="auth-switch">
-          {registering ? "Already have an account?" : "New to Vaanee?"}{" "}
-          <button
-            className="text-button"
-            onClick={() => {
-              setMode(registering ? "login" : "register");
-            }}
-            type="button"
-          >
-            {registering ? "Sign in" : "Create account"}
-          </button>
-        </p>
-      </section>
-      <p className="auth-footer">Audio is peer-to-peer. Your calls are not stored.</p>
+            )}
+            <label>
+              Vaanee ID
+              <input
+                autoCapitalize="none"
+                autoComplete="username"
+                onChange={(event) => setForm({ ...form, userId: event.target.value })}
+                placeholder="@yourname"
+                required
+                value={form.userId}
+              />
+              {registering && <span className="field-hint">Share this ID so people can find and call you.</span>}
+            </label>
+            <label>
+              Password
+              <input
+                autoComplete={registering ? "new-password" : "current-password"}
+                minLength={registering ? 10 : undefined}
+                onChange={(event) => setForm({ ...form, password: event.target.value })}
+                placeholder="At least 10 characters"
+                required
+                type="password"
+                value={form.password}
+              />
+            </label>
+            {error && <p className="form-error" role="alert">{error}</p>}
+            <button className="primary-button wide-button" disabled={loading} type="submit">
+              {loading ? "Please wait…" : registering ? "Create my account" : "Sign in"}
+            </button>
+          </form>
+          <p className="auth-switch">
+            {registering ? "Already have an account?" : "New to Vaanee?"}{" "}
+            <button
+              className="text-button"
+              onClick={() => {
+                setMode(registering ? "login" : "register");
+              }}
+              type="button"
+            >
+              {registering ? "Sign in" : "Create an account"}
+            </button>
+          </p>
+          <p className="auth-privacy"><span aria-hidden="true">✓</span> Calls are audio-only and aren’t recorded by Vaanee.</p>
+        </section>
+      </div>
     </main>
   );
 }
@@ -480,20 +495,22 @@ function CallApp({ token, user, onSignOut, onUserUpdate }) {
       <section className="dashboard">
         <div className="welcome-row">
           <div>
-            <p className="eyebrow">YOUR CALLS, SIMPLIFIED</p>
+            <p className="eyebrow">YOUR VAANEE CALL SPACE</p>
             <h1>Good to see you, {user.name.split(" ")[0]}</h1>
-            <p className="muted">Find someone and start a private audio call.</p>
+            <p className="muted">Find family, friends or customers. Speak naturally; translated captions are there when you need them.</p>
           </div>
           <div className="dashboard-preferences">
             <div className="user-tag">{user.userId}</div>
             <label className="language-preference">
-              Default speech language
+              <span>Your language for captions</span>
               <select
                 disabled={savingLanguage}
                 onChange={(event) => void saveDefaultLanguage(event.target.value)}
                 value={user.defaultLanguage ?? "en-IN"}
               >
-                {SPEECH_LANGUAGES.map(({ code, name }) => <option key={code} value={code}>{name}</option>)}
+                {SPEECH_LANGUAGES.map(({ code, name, nativeName }) => (
+                  <option key={code} value={code}>{name} · {nativeName}</option>
+                ))}
               </select>
             </label>
           </div>
@@ -502,12 +519,12 @@ function CallApp({ token, user, onSignOut, onUserUpdate }) {
         <form className="search-bar" onSubmit={searchUsers}>
           <span className="search-icon" aria-hidden="true">⌕</span>
           <input
-            aria-label="Search by user ID"
+            aria-label="Find a person by Vaanee ID"
             onChange={(event) => setSearch(event.target.value)}
-            placeholder="Search by user ID"
+            placeholder="Find someone by Vaanee ID, e.g. @anita"
             value={search}
           />
-          <button className="primary-button" type="submit">Search</button>
+          <button className="primary-button" type="submit">Find people</button>
         </form>
 
         {callError && <p className="notice error-notice" role="alert">{callError}</p>}
@@ -519,20 +536,20 @@ function CallApp({ token, user, onSignOut, onUserUpdate }) {
             onClick={() => setActiveTab("contacts")}
             type="button"
           >
-            Contacts <span className="tab-count">{contacts.length}</span>
+            Your people <span className="tab-count">{contacts.length}</span>
           </button>
           <button
             className={activeTab === "search" ? "tab active" : "tab"}
             onClick={() => setActiveTab("search")}
             type="button"
           >
-            Search results <span className="tab-count">{results.length}</span>
+            Find people <span className="tab-count">{results.length}</span>
           </button>
         </nav>
 
         {activeTab === "contacts" ? (
           <PeopleList
-            empty="Your contacts will appear here. Search for someone to add them."
+            empty="Your people will appear here. Search by Vaanee ID to add someone and start a call."
             people={contacts}
             onCall={startCall}
             onRemove={removeContact}
@@ -540,7 +557,7 @@ function CallApp({ token, user, onSignOut, onUserUpdate }) {
           />
         ) : (
           <PeopleList
-            empty="Search for a user ID to find people on Vaanee."
+            empty="Search by Vaanee ID to find people you can call."
             people={results}
             onAdd={addContact}
             onCall={startCall}
@@ -553,7 +570,7 @@ function CallApp({ token, user, onSignOut, onUserUpdate }) {
         <div className="modal-backdrop">
           <section aria-labelledby="incoming-title" aria-modal="true" className="incoming-card" role="dialog">
             <div className="call-avatar">{incoming.callerName.slice(0, 1).toUpperCase()}</div>
-            <p className="eyebrow">INCOMING AUDIO CALL</p>
+            <p className="eyebrow">INCOMING VAANEE CALL</p>
             <h2 id="incoming-title">{incoming.callerName}</h2>
             <p className="muted">{incoming.from}</p>
             <div className="call-actions">
@@ -799,13 +816,16 @@ function CallPanel({ call, defaultLanguage, localStream, muted, onEnd, onToggleM
       <section aria-label="Ongoing audio call" className="call-card">
         <audio autoPlay ref={audioRef} />
         <div className="call-avatar live">{call.name.slice(0, 1).toUpperCase()}</div>
-        <p className="eyebrow">VAANEE AUDIO</p>
+        <p className="eyebrow">YOUR VAANEE CALL</p>
         <h2>{call.name}</h2>
         <p className="muted">{call.userId}</p>
         <p className="call-status"><span className="status-dot online" />{statusText}</p>
         <section className="speech-panel" aria-label="Speech translation">
           <div className="speech-controls">
-            <span className="speech-language">{languageName(defaultLanguage)}</span>
+            <span className="speech-language">
+              <span>Your language</span>
+              <strong>{languageName(defaultLanguage)}</strong>
+            </span>
             <button
               aria-pressed={speechEnabled}
               className={speechEnabled ? "speech-toggle selected" : "speech-toggle"}
@@ -813,11 +833,11 @@ function CallPanel({ call, defaultLanguage, localStream, muted, onEnd, onToggleM
               onClick={toggleTranslation}
               type="button"
             >
-              {speechEnabled ? "Stop translation" : "Translate my speech"}
+              {speechEnabled ? "Stop captions" : "Share translated captions"}
             </button>
           </div>
           <p className="speech-privacy">
-            When enabled, short microphone clips are sent to Sarvam AI for transcription and translation into the other caller’s language. Your speech is not shown back to you.
+            Your voice stays in the call. If you enable captions, short speech clips are sent to Sarvam for transcription; the translated caption is shown to the other caller in their chosen language. Vaanee does not store the clips.
           </p>
           {speechEnabled && (
             <p className="speech-status" role="status">
@@ -831,7 +851,7 @@ function CallPanel({ call, defaultLanguage, localStream, muted, onEnd, onToggleM
           {deliveryStatus && <p className="speech-status" role="status">{deliveryStatus}</p>}
           {receivedTranscript && (
             <p className="received-transcript" aria-live="polite">
-              <span>Translated from {receivedTranscript.from} · {languageName(receivedTranscript.sourceLanguage)}</span>
+              <span>Caption from {receivedTranscript.from} · {languageName(receivedTranscript.sourceLanguage)}</span>
               {receivedTranscript.text}
             </p>
           )}

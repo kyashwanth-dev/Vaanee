@@ -43,7 +43,7 @@ Start the database, API/Socket.IO server, and frontend together:
 docker compose up
 ```
 
-Compose pulls the public Vaanee images from Docker Hub and also pulls PostgreSQL if needed; users do not need the source code or Dockerfile. It starts with no `.env` file by using development defaults. The available settings are:
+Compose pulls `127yashu/vaanee-server:1.0.1` and `127yashu/vaanee-client:1.0.1` from Docker Hub (publish both tags first) and also pulls PostgreSQL if needed. Users do not need the source code or Dockerfile. It starts with no `.env` file by using development defaults. The available settings are:
 
 | Variable | Required? | Purpose |
 | --- | --- | --- |

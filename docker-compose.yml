@@ -17,7 +17,7 @@ services:
     restart: unless-stopped
 
   server:
-    image: 127yashu/vaanee-server:1.0.0
+    image: 127yashu/vaanee-server:1.0.1
     environment:
       NODE_ENV: production
       PORT: 4000
@@ -39,7 +39,7 @@ services:
     restart: unless-stopped
 
   client:
-    image: 127yashu/vaanee-client:1.0.0
+    image: 127yashu/vaanee-client:1.0.1
     ports:
       - "127.0.0.1:5173:80"
     depends_on:
