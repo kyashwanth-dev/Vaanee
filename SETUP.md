@@ -51,7 +51,7 @@ Compose pulls `127yashu/vaanee-server:1.0.1` and `127yashu/vaanee-client:1.0.1` 
 | `POSTGRES_USER` | No | Database user; defaults to `vaanee`. |
 | `POSTGRES_PASSWORD` | No | Local database password; defaults to a development-only value. Use URL-safe characters (for example, random hex) because Compose embeds it in `DATABASE_URL`. |
 | `JWT_SECRET` | No for local startup | Signing secret; Compose supplies a development default. For local use, replace it with a unique value of at least 32 characters. |
-| `SARVAM_API_KEY` | No | Sarvam subscription key for optional call transcription and translation. Leave blank to disable those features. |
+| `SARVAM_API_KEY` | No | Sarvam subscription key for translated speech captions during calls. Leave blank to run calls without translation. |
 
 `DATABASE_URL` is assembled inside Compose using the PostgreSQL settings and the internal hostname `postgres`. Do not set it to `localhost` for the containerized server. The server requires a database and a `JWT_SECRET`, so Compose supplies both; outside Compose, configure both in `server/.env`.
 
@@ -88,7 +88,7 @@ Generate a unique JWT secret with Node.js:
 node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
 ```
 
-Set `SARVAM_API_KEY` in `server/.env` to enable call translation. Vaanee sends short audio clips to Saaras v4 and translates the transcript with Mayura; the key remains on the backend. Translation is opt-in during each call. If the key is absent, rejected, or rate-limited, or Sarvam cannot read the clip or is temporarily unavailable, the caller sees an error. Provider error details are included in the backend log; audio is not relayed as a caption when processing fails.
+Set `SARVAM_API_KEY` in `server/.env` to enable Indian-language speech translation during calls. Vaanee sends short audio clips to Saaras v4 for transcription and translates the transcript with Mayura into the other caller's saved language; the key remains on the backend. Translation is opt-in during each call. If the key is absent, rejected, or rate-limited, or Sarvam cannot read the clip or is temporarily unavailable, the caller sees an error. Provider error details are included in the backend log; audio is not relayed as a caption when processing fails.
 
 ## 3. Install dependencies
 

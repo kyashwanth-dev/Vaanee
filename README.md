@@ -1,6 +1,6 @@
-# Vaanee — private audio calling
+# Vaanee — Indian-language translation calls
 
-Vaanee is a mobile-friendly audio-calling prototype. React handles the calling UI and browser media; Express and Socket.IO provide authenticated APIs, online presence, and WebRTC signaling. Call audio stays peer-to-peer. During a call, either participant can optionally send short microphone clips to Sarvam Saaras v4 for transcription and Mayura for translation into the other caller's saved language.
+Vaanee helps people talk across Indian languages with translated captions during audio calls. Each caller can choose a preferred language and, when translation is enabled, Vaanee sends short speech clips to Sarvam Saaras v4 for transcription and Mayura for translation into the other caller's language. The React client handles calls and captions; Express and Socket.IO provide authenticated APIs, online presence, and WebRTC signaling. Call audio itself stays peer-to-peer.
 
 ## Run locally
 
@@ -12,9 +12,9 @@ Requirements: Docker with Compose. Node.js 20+ and npm are needed only to run th
 docker compose up
 ```
 
-Open [http://localhost:5173](http://localhost:5173). Register two accounts in separate browsers or browser profiles to try calling. The API and Socket.IO server listen on port 4000, with `GET /health` as its liveness endpoint. PostgreSQL listens on localhost port 5432. Run checks with `npm test` and create the frontend bundle with `npm run build`.
+Open [http://localhost:5173](http://localhost:5173). Register two accounts in separate browsers or browser profiles to try a call and translated captions. The API and Socket.IO server listen on port 4000, with `GET /health` as its liveness endpoint. PostgreSQL listens on localhost port 5432. Run checks with `npm test` and create the frontend bundle with `npm run build`.
 
-No `.env` file is needed to start locally; Compose supplies development-only defaults for `DATABASE_URL` and `JWT_SECRET`. Replace the default secret before sharing the app beyond local development. `SARVAM_API_KEY` is optional: without it, the app still starts and logs that transcription and translation are disabled. See [SETUP.md](SETUP.md) for environment variables, local development, and Docker commands.
+No `.env` file is needed to start locally; Compose supplies development-only defaults for `DATABASE_URL` and `JWT_SECRET`. Replace the default secret before sharing the app beyond local development. `SARVAM_API_KEY` is needed for translated captions; without it, the app and audio calls still start, but translation is unavailable. See [SETUP.md](SETUP.md) for environment variables, local development, and Docker commands.
 
 ## Architecture
 
@@ -34,7 +34,7 @@ flowchart LR
   C -. ICE connectivity checks .-> A
 ```
 
-The API and Socket.IO server share one Node.js process and PostgreSQL pool. User accounts, default speech languages, and contacts are stored in PostgreSQL. Presence and in-progress call state are held in memory; WebRTC SDP and ICE candidates are relayed through Socket.IO, while call audio flows directly between browsers. If enabled, a browser records short microphone clips, converts them to mono 16 kHz WAV, and sends them over the authenticated Socket.IO connection to the server. The server calls Saaras v4 and Mayura using the private `SARVAM_API_KEY`, then relays translated captions to the other active caller. The audio clips are processed in memory and are not stored.
+The API and Socket.IO server share one Node.js process and PostgreSQL pool. User accounts, default speech languages, and contacts are stored in PostgreSQL. Presence and in-progress call state are held in memory; WebRTC SDP and ICE candidates are relayed through Socket.IO, while call audio flows directly between browsers. When a caller enables translation, the browser records short microphone clips, converts them to mono 16 kHz WAV, and sends them over the authenticated Socket.IO connection to the server. The server uses the server-side `SARVAM_API_KEY` with Saaras v4 and Mayura, then relays translated captions to the other active caller. The audio clips are processed in memory and are not stored.
 
 ## Database schema
 
