@@ -104,43 +104,6 @@ Connect with the short-lived JWT in the Socket.IO auth payload: `io(API_URL, { a
 
 The signaling layer verifies that each call belongs to the sending socket, permits offers only from the caller and answers only from the callee, and allows one active/ringing call per user. WebRTC audio remains peer-to-peer unless a caller enables translation; then audio clips are accepted only from a participant in an active call, size-limited, processed by Sarvam, and only the translated text is sent to the peer.
 
-## End-to-end call flow
-
-```mermaid
-sequenceDiagram
-  participant Caller as Caller browser
-  participant Server as Node.js + Socket.IO
-  participant DB as PostgreSQL
-  participant Callee as Callee browser
-  Caller->>Server: call:start {userId}
-  Server->>DB: Look up target account
-  Server->>Server: Check target presence and call availability
-  alt Target offline
-    Server-->>Caller: ack {success:false, message:"User Offline"}
-  else Target online
-    Server-->>Caller: ack {success:true, callId}
-    Server-->>Callee: call:incoming {from, callerName, callId}
-    Callee->>Callee: Request microphone and create RTCPeerConnection
-    Callee->>Server: call:accept {callId}
-    Server-->>Caller: call:accepted
-    Caller->>Caller: Request microphone and  create RTCPeerConnection
-    Caller->>Caller: createOffer and setLocalDescription
-    Caller->>Server: call:offer {callId, SDP}
-    Server-->>Callee: call:offer {callId, SDP}
-    Callee->>Callee: setRemoteDescription, createAnswer
-    Callee->>Server: call:answer {callId, SDP}
-    Server-->>Caller: call:answer {callId, SDP}
-    Caller->>Caller: setRemoteDescription
-    Caller-->>Server: call:ice-candidate
-    Server-->>Callee: call:ice-candidate
-    Callee-->>Server: call:ice-candidate
-    Server-->>Caller: call:ice-candidate
-    Caller->>Callee: ICE connectivity checks; encrypted audio
-  end
-```
-
-Rejecting sends `call:reject` and informs the caller. Either participant can end an established call with `call:end`. If either signaling socket disconnects, the server ends the call and notifies the other socket. The frontend closes the peer connection, stops microphone tracks, and displays incoming/ongoing call states.
-
 ## Deployment notes
 
 - Serve the app and API over HTTPS in production; browsers require a secure context for microphone access. Configure a strong unique `JWT_SECRET`, PostgreSQL TLS, and secret management outside the repository.
