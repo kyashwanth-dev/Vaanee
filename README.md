@@ -2,23 +2,17 @@
 
 Vaanee is a mobile-friendly audio-calling prototype. React handles the calling UI and browser media; Express and Socket.IO provide authenticated APIs, online presence, and WebRTC signaling. Call audio stays peer-to-peer. During a call, either participant can optionally send short microphone clips to Sarvam Saaras v4 for transcription and Mayura for translation into the other caller's saved language.
 
-## Run locally
+## Run with Docker
 
-See [SETUP.md](SETUP.md) for the complete setup and run instructions.
-
-Requirements: Node.js 20+, npm, and Docker (or a PostgreSQL 15+ instance).
+Requires Docker Engine and Docker Compose v2. From the repository root, build and start the complete app:
 
 ```sh
-docker compose up -d postgres
-cp server/.env.example server/.env
-# Set JWT_SECRET in server/.env to a random value of at least 32 characters.
-npm install
-npm run dev
+docker compose up --build
 ```
 
-Open [http://localhost:5173](http://localhost:5173). Register two accounts in separate browsers or browser profiles to try calling. The backend listens on port 4000; `GET /health` is its liveness endpoint. Run checks with `npm test` and create the frontend bundle with `npm run build`.
+Open [http://localhost:8080](http://localhost:8080). This starts the frontend, backend, and PostgreSQL; no host Node.js setup is needed. Register two accounts in separate browsers or browser profiles to try calling. The health endpoint is at [http://localhost:8080/health](http://localhost:8080/health).
 
-To use a different frontend origin, set `CLIENT_ORIGIN` in `server/.env`. The optional frontend variable `VITE_API_URL` changes the API/Socket.IO origin from `http://localhost:4000`.
+See [SETUP.md](SETUP.md) for configuration, optional translation setup, database persistence, troubleshooting, and host-based development.
 
 ## Architecture
 
