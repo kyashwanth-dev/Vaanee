@@ -10,7 +10,7 @@ const TRANSLATABLE_LANGUAGES = new Set([
   "mr-IN",
   "gu-IN",
   "pa-IN",
-  "or-IN",
+  "od-IN",
 ]);
 const MAX_TRANSLATION_LENGTH = 1000;
 

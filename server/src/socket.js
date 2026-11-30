@@ -244,10 +244,32 @@ export function speechProcessingErrorMessage(error) {
     return "Sarvam is rate-limiting requests. Please wait and try again.";
   }
   if (/request failed with status (400|413|415|422)\./.test(message)) {
-    return "Sarvam could not read this audio clip. Check your microphone and selected language, then try again.";
+    const operation = message.startsWith("Translation")
+      ? "translation"
+      : "transcription";
+    const detail = sarvamProviderErrorDetail(message);
+    return detail
+      ? `Sarvam rejected the ${operation} request: ${detail}`
+      : `Sarvam rejected the ${operation} request. Check the server logs for details.`;
   }
   if (/request failed with status 5\d\d\./.test(message)) {
     return "Sarvam's speech service is temporarily unavailable. Please try again shortly.";
   }
   return "Could not transcribe or translate this clip. Try again.";
+}
+
+function sarvamProviderErrorDetail(message) {
+  const providerResponse = message.match(/Provider response: (.*)$/s)?.[1];
+  if (!providerResponse) return "";
+
+  let detail = providerResponse;
+  try {
+    const body = JSON.parse(providerResponse);
+    detail = body?.error?.message ?? body?.message ?? body?.detail ?? "";
+  } catch {
+    detail = providerResponse;
+  }
+  return typeof detail === "string"
+    ? detail.replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 300)
+    : "";
 }

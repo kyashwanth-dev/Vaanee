@@ -14,7 +14,7 @@ const SPEECH_LANGUAGES = [
   { code: "mr-IN", name: "Marathi" },
   { code: "gu-IN", name: "Gujarati" },
   { code: "pa-IN", name: "Punjabi" },
-  { code: "or-IN", name: "Odia" },
+  { code: "od-IN", name: "Odia" },
 ];
 
 function getErrorMessage(error) {

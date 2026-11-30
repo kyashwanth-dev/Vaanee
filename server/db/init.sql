@@ -10,6 +10,8 @@ CREATE TABLE IF NOT EXISTS users (
 
 ALTER TABLE users ADD COLUMN IF NOT EXISTS default_language VARCHAR(16) NOT NULL DEFAULT 'en-IN';
 
+UPDATE users SET default_language = 'od-IN' WHERE default_language = 'or-IN';
+
 CREATE TABLE IF NOT EXISTS contacts (
   owner_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   contact_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,

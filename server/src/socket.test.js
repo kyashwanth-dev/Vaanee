@@ -59,8 +59,20 @@ test("explains Sarvam configuration and provider failures", () => {
     "Sarvam is rate-limiting requests. Please wait and try again.",
   );
   assert.equal(
-    speechProcessingErrorMessage(new Error("Transcription request failed with status 400.")),
-    "Sarvam could not read this audio clip. Check your microphone and selected language, then try again.",
+    speechProcessingErrorMessage(new Error(
+      'Transcription request failed with status 400. Provider response: {"error":{"message":"Invalid language_code: te-IN"}}',
+    )),
+    "Sarvam rejected the transcription request: Invalid language_code: te-IN",
+  );
+  assert.equal(
+    speechProcessingErrorMessage(new Error(
+      'Translation request failed with status 422. Provider response: {"message":"Unsupported language pair."}',
+    )),
+    "Sarvam rejected the translation request: Unsupported language pair.",
+  );
+  assert.equal(
+    speechProcessingErrorMessage(new Error("Transcription request failed with status 415.")),
+    "Sarvam rejected the transcription request. Check the server logs for details.",
   );
   assert.equal(
     speechProcessingErrorMessage(new Error("Translation request failed with status 503.")),
